@@ -24,7 +24,7 @@ export function useTransactionColumns(withCustomer = true): Column<Transaction>[
     { header: 'Customer discount', num: true, cell: (t) => money(t.customerDiscount + t.manualDiscount) },
     { header: 'Final', num: true, cell: (t) => <strong>{money(t.total)}</strong> },
     { header: 'Payment', cell: (t) => settings.paymentMethods.find((m) => m.code === t.paymentMethod)?.name ?? t.paymentMethod },
-    { header: 'Staff', cell: (t) => t.staffName },
+    { header: 'Served by', cell: (t) => <>{t.servedByName}{t.staffName !== t.servedByName && <div className="hint">Billed by {t.staffName}</div>}</> },
     { header: 'Status', cell: (t) => <StatusBadge status={t.status} /> },
   ];
 }
@@ -40,7 +40,7 @@ export function TransactionModal({ tx: initial, onClose, onChanged }: { tx: Tran
     <Modal title={`${tx.receiptNo} (${tx.number})`} onClose={onClose}>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <StatusBadge status={tx.status} />
-        <span>{app.dateTime(tx.createdAt)}, {tx.customerName} ({tx.customerPhone}), served by {tx.staffName}</span>
+        <span>{app.dateTime(tx.createdAt)}, {tx.customerName} ({tx.customerPhone}), served by {tx.servedByName}{tx.staffName !== tx.servedByName && `, billed by ${tx.staffName}`}</span>
       </div>
       {tx.lines.map((l, i) => (
         <div key={i} className="flex justify-between border-b border-line py-1">

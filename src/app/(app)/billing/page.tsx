@@ -18,6 +18,10 @@ export default function Billing() {
   const app = useApp();
   const { money } = app;
   const catalog = useLoad(() => Promise.all([api<Service[]>('services'), api<DealView[]>('deals')]), []);
+  const people = useLoad(async () => (await api<{ staff: { id: string; name: string }[] }>('staff/options')).staff, []);
+  // Who did the service: the person billing, unless someone else is picked. '' means the signed-in user.
+  const ownStaffId = app.user?.staffId ?? '';
+  const [servedBy, setServedBy] = useState(ownStaffId);
 
   const [phone, setPhone] = useState('');
   const [found, setFound] = useState<Lookup | null>(null);
@@ -70,7 +74,7 @@ export default function Billing() {
   }, [cart, customer?.id, manualDiscount?.type, manualDiscount?.value]);
 
   // A changed bill is a new request; retrying the same bill reuses the key so it cannot be charged twice.
-  useEffect(() => { setRequestKey(newKey()); }, [cart, customer?.id, manualDiscount, chosenMethod]);
+  useEffect(() => { setRequestKey(newKey()); }, [cart, customer?.id, manualDiscount, chosenMethod, servedBy]);
 
   const lookup = () => run(async () => {
     setFound(await api<Lookup>('customers/lookup', { query: { phone } }));
@@ -92,6 +96,7 @@ export default function Billing() {
   const reset = () => {
     setPhone(''); setFound(null); setName(''); setCart([]); setManualOn(false);
     setManual({ type: 'fixed', value: '', reason: '' }); setReceived(''); setReference(''); setDone(null); setRequestKey(newKey());
+    setServedBy(ownStaffId);
   };
 
   const receivedMillis = received ? toMillis(received) : quote?.total ?? 0;
@@ -103,6 +108,7 @@ export default function Billing() {
         customerId: customer!.id, items: cart, manualDiscount, paymentMethod: chosenMethod,
         amountReceived: chosenMethod === 'cash' ? receivedMillis : quote!.total,
         reference, idempotencyKey: requestKey, expectedTotal: quote!.total,
+        servedByStaffId: servedBy || null,
       },
     });
     setDone(tx);
@@ -123,6 +129,8 @@ export default function Billing() {
   }
 
   const [services = [], deals = []] = catalog.data ?? [];
+  const staffOptions = people.data ?? [];
+  const servedByName = servedBy ? staffOptions.find((s) => s.id === servedBy)?.name ?? app.user!.name : app.user!.name;
   const match = (text: string) => text.toLowerCase().includes(search.toLowerCase());
   const items = tab === 'deals'
     ? deals.filter((d) => d.available && match(d.name)).map((d) => ({ id: d.id, type: 'deal' as const, name: d.name, price: d.price, was: d.original,
@@ -213,7 +221,8 @@ export default function Billing() {
             <div>{app.dateTime(new Date().toISOString())}</div>
             <div>Customer: {customer ? `${customer.name} (registered)` : 'not selected'}</div>
             {customer && <div>{customer.phone}</div>}
-            <div>Served by: {app.user!.name}</div>
+            <div>Served by: {servedByName}</div>
+            {servedByName !== app.user!.name && <div>Billed by: {app.user!.name}</div>}
             <div className="my-2 border-t border-dashed border-[#999]" />
 
             {cart.length === 0 && <p className="py-6 text-center text-[#666]">Add a deal or service to start the bill.</p>}
@@ -255,6 +264,16 @@ export default function Billing() {
                 <input aria-label="Reason for discount" className="input" placeholder="Reason (required)" value={manual.reason} onChange={(e) => setManual({ ...manual, reason: e.target.value })} />
               </fieldset>
             ) : <button className="font-semibold text-petrol underline" onClick={() => setManualOn(true)}>Add a manual discount</button>)}
+
+            <div>
+              <label className="label" htmlFor="served-by">Served by</label>
+              <select id="served-by" className="input" value={servedBy} onChange={(e) => setServedBy(e.target.value)}>
+                {/* Someone without a staff profile (such as the administrator) is listed by name. */}
+                {!ownStaffId && <option value="">{app.user!.name} (me)</option>}
+                {staffOptions.map((s) => <option key={s.id} value={s.id}>{s.name}{s.id === ownStaffId ? ' (me)' : ''}</option>)}
+              </select>
+              {people.error && <div className="hint mt-1 text-danger">{people.error}</div>}
+            </div>
 
             <fieldset>
               <legend className="label">Payment method</legend>

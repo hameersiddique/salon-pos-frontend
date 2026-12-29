@@ -1,0 +1,31 @@
+# Dependencies
+node_modules
+
+# Next.js build output
+.next
+out
+build
+next-env.d.ts
+*.tsbuildinfo
+
+# Environment variables (API_URL, PROXY_SECRET); keep an example file if you add one
+.env
+.env.*
+!.env.example
+
+# Vercel CLI
+.vercel
+
+# Logs and test output
+*.log
+npm-debug.log*
+coverage
+
+# Editors and operating system
+.DS_Store
+Thumbs.db
+.idea
+.vscode/*
+!.vscode/extensions.json
+
+AGENTS.md

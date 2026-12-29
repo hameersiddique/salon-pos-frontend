@@ -1,10 +1,11 @@
 // Sample data for demo mode. Everything is generated relative to today.
+import { shiftFor } from '../core/attendance';
 import { DEFAULT_SETTINGS } from '../core/defaults';
 import { DEFAULT_ROLES } from '../core/permissions';
 import { buildQuote } from '../core/pricing';
 import type {
   AttendanceRecord, AuditLog, Customer, Deal, DiscountRule, Expense, Product, Role, Service, Settings,
-  Staff, Transaction,
+  Staff, StaffDay, Transaction,
 } from '../core/types';
 import { addDays, dayKey, localToUtc, weekday } from '../core/util';
 
@@ -20,10 +21,12 @@ export type DemoDb = {
   devices: { id: string; name: string; type: 'generic' | 'zkteco' | 'simulator'; serialNumber: string; active: boolean; lastSeenAt: string | null }[];
   mappings: { id: string; deviceId: string; deviceUserId: string; staffId: string }[];
   notifications: { id: string; type: string; title: string; body: string; createdAt: string; permission: string | null; readBy: string[] }[];
+  /** CNIC card images, keyed "staffId:kind". */
+  documents: Record<string, string>;
   audit: AuditLog[]; seq: number; sessionUserId: string | null;
 };
 
-export const DEMO_VERSION = 3;
+export const DEMO_VERSION = 4;
 
 export function createSeed(now = new Date()): DemoDb {
   const settings: Settings = { ...DEFAULT_SETTINGS, salonName: 'Demo Gents Salon', address: 'Block 1, Farwaniya, Kuwait', phone: '+965 2222 0000' };
@@ -59,15 +62,17 @@ export function createSeed(now = new Date()): DemoDb {
   ];
 
   const roles: Role[] = DEFAULT_ROLES.map((r, i) => ({ id: `role${i + 1}`, ...r }));
-  const person = (id: string, name: string, designation: string, roleId: string, userId: string | null, phone: string): Staff => ({
-    id, name, designation, phone, email: `${name.split(' ')[0].toLowerCase()}@salon.local`, address: '', photo: '',
-    joiningDate: addDays(today, -200), salary: 250000, status: 'active', shiftStart: null, shiftEnd: null,
+  const person = (id: string, name: string, designation: string, roleId: string, userId: string | null, phone: string, cnic: string, schedule: StaffDay[] | null): Staff => ({
+    id, name, designation, phone, email: `${name.split(' ')[0].toLowerCase()}@salon.local`, address: '', photo: '', cnic,
+    joiningDate: addDays(today, -200), salary: 250000, status: 'active', schedule, hasCnicFront: false, hasCnicBack: false,
     userId, portalEnabled: !!userId, roleIds: [roleId], grants: [], denies: [], createdAt: stamp,
   });
+  const week = (days: number[], start: string, end: string) => days.map((day) => ({ day, start, end }));
   const staff = [
-    person('st1', 'Yousef Karim', 'Receptionist', 'role1', 'u2', '+96590000001'),
-    person('st2', 'Ahmed Saleh', 'Senior barber', 'role2', null, '+96590000002'),
-    person('st3', 'Bilal Hassan', 'Barber', 'role2', null, '+96590000003'),
+    person('st1', 'Yousef Karim', 'Receptionist', 'role1', 'u2', '+96590000001', '35202-1234567-1', null),
+    // A morning barber who also works Fridays, and an evening barber with Sundays off.
+    person('st2', 'Ahmed Saleh', 'Senior barber', 'role2', null, '+96590000002', '42101-2345678-3', week([1, 2, 3, 4, 5, 6], '09:00', '17:00')),
+    person('st3', 'Bilal Hassan', 'Barber', 'role2', null, '+96590000003', '61101-3456789-5', week([1, 2, 3, 4, 6], '14:00', '23:00')),
   ];
   const users: DemoUser[] = [
     { id: 'u1', name: 'Super Admin', email: 'admin@salon.local', password: 'Admin@12345', isSuperAdmin: true, staffId: null },
@@ -101,11 +106,13 @@ export function createSeed(now = new Date()): DemoDb {
         : [{ type: 'service' as const, id: pick(services).id, quantity: 1 }];
       const quote = buildQuote({ items, services, deals, rules, customer, manual: null, settings, today: day });
       seq += 1;
-      const barber = rand() < 0.75 ? users[1] : users[0];
+      const cashier = rand() < 0.75 ? users[1] : users[0];
+      const barber = pick(staff.slice(1));
       transactions.push({
         ...quote, id: `t${seq}`, number: `TXN-${day.replace(/-/g, '')}-${String(seq).padStart(5, '0')}`,
         receiptNo: `R-${String(seq).padStart(6, '0')}`, createdAt: at.toISOString(), customerId: customer.id,
-        customerName: customer.name, customerPhone: customer.phone, staffUserId: barber.id, staffName: barber.name,
+        customerName: customer.name, customerPhone: customer.phone, staffUserId: cashier.id, staffName: cashier.name,
+        servedByStaffId: barber.id, servedByName: barber.name,
         paymentMethod: pick(['cash', 'card', 'card', 'online']), paymentStatus: 'paid', amountReceived: quote.total,
         change: 0, reference: '', status: 'completed', refunded: 0, refunds: [], manualReason: '', cancelReason: '', printCount: 1,
       });
@@ -118,13 +125,13 @@ export function createSeed(now = new Date()): DemoDb {
   const attendance: AttendanceRecord[] = [];
   for (let offset = 20; offset >= 0; offset--) {
     const day = addDays(today, -offset);
-    if (!settings.workingDays.includes(weekday(day))) continue;
     for (const s of staff) {
-      if (rand() < 0.08) continue;
+      const shift = shiftFor(s, day, settings);
+      if (!shift || rand() < 0.08) continue;
       const late = Math.floor(rand() * 30) - 8;
-      const checkIn = new Date(localToUtc(day, settings.workStart, tz).getTime() + late * 60000);
+      const checkIn = new Date(shift.startAt.getTime() + late * 60000);
       if (checkIn > now) continue;
-      const out = new Date(localToUtc(day, settings.workEnd, tz).getTime() + (Math.floor(rand() * 60) - 20) * 60000);
+      const out = new Date(shift.endAt.getTime() + (Math.floor(rand() * 60) - 20) * 60000);
       attendance.push({
         id: `a${attendance.length + 1}`, staffId: s.id, staffName: s.name, date: day, checkIn: checkIn.toISOString(),
         checkOut: out <= now ? out.toISOString() : null, source: 'biometric', outSource: out <= now ? 'biometric' : null,
@@ -142,6 +149,6 @@ export function createSeed(now = new Date()): DemoDb {
     version: DEMO_VERSION, settings, users, roles, staff, services, deals, rules, customers, transactions, attendance, expenses, products,
     devices: [{ id: 'dev1', name: 'Front door (simulator)', type: 'simulator', serialNumber: 'SIM-001', active: true, lastSeenAt: stamp }],
     mappings: staff.map((s, i) => ({ id: `m${i + 1}`, deviceId: 'dev1', deviceUserId: String(i + 1), staffId: s.id })),
-    notifications: [], audit: [], seq, sessionUserId: null,
+    notifications: [], documents: {}, audit: [], seq, sessionUserId: null,
   };
 }

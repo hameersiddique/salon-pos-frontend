@@ -25,14 +25,14 @@ export function ReceiptHeader({ settings }: { settings: Settings }) {
   );
 }
 
-/** The money part of a bill. Both discount systems are always shown separately. */
+/** The money part of a bill. Each kind of discount has its own line, shown only when it saved something. */
 export function Totals({ bill }: { bill: Quote }) {
   const { money, settings } = useApp();
   return (
     <>
       <Row label="Original total" value={money(bill.subtotal)} />
-      <Row label="Deal discount" value={`-${money(bill.dealDiscount)}`} />
-      <Row label={<>Customer discount{bill.customerRuleName ? <span className="block text-[11px]">{bill.customerRuleName}</span> : null}</>} value={`-${money(bill.customerDiscount)}`} />
+      {bill.dealDiscount > 0 && <Row label="Deal discount" value={`-${money(bill.dealDiscount)}`} />}
+      {bill.customerDiscount > 0 && <Row label={<>Customer discount{bill.customerRuleName ? <span className="block text-[11px]">{bill.customerRuleName}</span> : null}</>} value={`-${money(bill.customerDiscount)}`} />}
       {bill.manualDiscount > 0 && <Row label="Manual discount" value={`-${money(bill.manualDiscount)}`} />}
       {bill.tax > 0 && <Row label={`${settings.taxLabel} ${bill.taxRate / 100}%${bill.taxInclusive ? ' (included)' : ''}`} value={money(bill.tax)} />}
       <Rule />
@@ -52,7 +52,8 @@ export function Receipt({ tx, width }: { tx: Transaction; width: 58 | 80 }) {
       <div>{dateTime(tx.createdAt)}</div>
       <div>Customer: {tx.customerName}</div>
       {settings.receiptShowPhone && <div>{tx.customerPhone}</div>}
-      {settings.receiptShowStaff && <div>Served by: {tx.staffName}</div>}
+      {settings.receiptShowStaff && <div>Served by: {tx.servedByName}</div>}
+      {settings.receiptShowStaff && tx.staffName !== tx.servedByName && <div>Billed by: {tx.staffName}</div>}
       <Rule />
       {tx.lines.map((l, i) => (
         <div key={i} className="mb-1">

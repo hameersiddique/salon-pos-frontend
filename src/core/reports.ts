@@ -14,7 +14,7 @@ export const REPORTS: { group: string; items: [string, string][] }[] = [
     ['revenue_daily', 'Daily revenue'], ['revenue_weekly', 'Weekly revenue'],
     ['revenue_monthly', 'Monthly revenue'], ['revenue_yearly', 'Yearly revenue'],
     ['transactions', 'Transactions'], ['payment_methods', 'Payment methods'],
-    ['discounts', 'Discounts'], ['refunds', 'Refunds'], ['staff_revenue', 'Revenue by staff'],
+    ['discounts', 'Discounts'], ['refunds', 'Refunds'], ['staff_revenue', 'Revenue by staff (served by)'],
   ] },
   { group: 'Customers', items: [
     ['customers_all', 'Registered customers'], ['customers_new', 'New customers'],
@@ -85,13 +85,14 @@ export function buildReport(type: string, data: {
         col('phone', 'Contact'), col('items', 'Services and deals'), col('original', 'Original', 'money'),
         col('dealDiscount', 'Deal discount', 'money'), col('customerDiscount', 'Customer discount', 'money'),
         col('manualDiscount', 'Manual discount', 'money'), col('total', 'Final', 'money'),
-        col('refunded', 'Refunded', 'money'), col('method', 'Payment'), col('staff', 'Staff'), col('status', 'Status')],
+        col('refunded', 'Refunded', 'money'), col('method', 'Payment'), col('servedBy', 'Served by'),
+        col('staff', 'Created by'), col('status', 'Status')],
       list.map(({ tx }) => ({
         number: tx.number, receipt: tx.receiptNo, date: when(tx.createdAt), customer: tx.customerName,
         phone: tx.customerPhone, items: tx.lines.map((l) => `${l.name} x${l.quantity}`).join(', '),
         original: tx.subtotal, dealDiscount: tx.dealDiscount, customerDiscount: tx.customerDiscount,
         manualDiscount: tx.manualDiscount, total: tx.total, refunded: tx.refunded, method: settings.paymentMethods.find((m) => m.code === tx.paymentMethod)?.name ?? tx.paymentMethod,
-        staff: tx.staffName, status: tx.status.replace('_', ' '),
+        servedBy: tx.servedByName, staff: tx.staffName, status: tx.status.replace('_', ' '),
       })));
   }
   if (type === 'payment_methods') {
@@ -104,7 +105,7 @@ export function buildReport(type: string, data: {
   if (type === 'discounts') {
     return make([col('date', 'Date'), col('receipt', 'Receipt'), col('customer', 'Customer'),
       col('deal', 'Deal discount', 'money'), col('rule', 'Customer rule'), col('cust', 'Customer discount', 'money'),
-      col('manual', 'Manual discount', 'money'), col('reason', 'Manual reason'), col('staff', 'Staff')],
+      col('manual', 'Manual discount', 'money'), col('reason', 'Manual reason'), col('staff', 'Given by')],
       live.filter((s) => s.dealDiscount + s.customerDiscount + s.manualDiscount > 0).map((s) => ({
         date: when(s.tx.createdAt), receipt: s.tx.receiptNo, customer: s.tx.customerName, deal: s.dealDiscount,
         rule: s.tx.customerRuleName ?? '', cust: s.customerDiscount, manual: s.manualDiscount,
@@ -130,11 +131,12 @@ export function buildReport(type: string, data: {
       [col('staff', 'Staff'), col('count', 'Transactions', 'number'), col('customers', 'Customers', 'number'),
         col('revenue', 'Revenue', 'money'), col('average', 'Average', 'money'),
         ...(type === 'staff_performance' ? [col('days', 'Days present', 'number'), col('hours', 'Hours')] : [])],
-      group(live, (s) => s.tx.staffUserId).map(([userId, list]) => {
-        const person = attended.find((a) => staff.find((s) => s.id === a.staffId)?.userId === userId);
+      // Credited to whoever did the service; sales with no staff member chosen stay with their creator.
+      group(live, (s) => s.tx.servedByStaffId ?? `user:${s.tx.staffUserId}`).map(([key, list]) => {
+        const person = attended.find((a) => a.staffId === key);
         const revenue = total(list, (s) => s.revenue);
         return {
-          staff: list[0].tx.staffName, count: list.length,
+          staff: list[0].tx.servedByName || list[0].tx.staffName, count: list.length,
           customers: new Set(list.map((s) => s.tx.customerId)).size,
           revenue, average: Math.round(revenue / list.length),
           days: person?.presentDays ?? 0, hours: hours(person?.minutes ?? 0),

@@ -63,18 +63,30 @@ export type Refund = { id: string; amount: number; reason: string; byName: strin
 export type Transaction = Quote & {
   id: string; number: string; receiptNo: string; createdAt: string;
   customerId: string; customerName: string; customerPhone: string;
+  /** Who created the sale (the signed-in user). */
   staffUserId: string; staffName: string;
+  /** Who did the service; chosen at billing, the creator's own staff profile by default. */
+  servedByStaffId: string | null; servedByName: string;
   paymentMethod: string; paymentStatus: 'paid' | 'refunded' | 'partially_refunded' | 'voided';
   amountReceived: number; change: number; reference: string;
   status: TransactionStatus; refunded: number; refunds: Refund[];
   manualReason: string; cancelReason: string; printCount: number;
 };
 
+/** One working day of a staff member's week. An end at or before the start runs past midnight. */
+export type StaffDay = { day: number; start: string; end: string }; // day: 0 = Sunday
+
+export type StaffDocumentKind = 'cnic_front' | 'cnic_back';
+
 export type Staff = {
   id: string; name: string; phone: string; email: string; address: string; photo: string;
+  /** Pakistani national identity card number, 12345-1234567-1. */
+  cnic: string;
   designation: string; joiningDate: string; salary: number | null;
   status: 'active' | 'inactive' | 'suspended' | 'terminated';
-  shiftStart: string | null; shiftEnd: string | null;
+  /** Their own working days and hours; null follows the salon's working days and hours. */
+  schedule: StaffDay[] | null;
+  hasCnicFront: boolean; hasCnicBack: boolean;
   userId: string | null; portalEnabled: boolean;
   roleIds: string[]; grants: string[]; denies: string[];
   createdAt: string;

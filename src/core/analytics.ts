@@ -4,7 +4,12 @@ import type { Customer, Expense, Settings, Transaction } from './types';
 import { addDays, datesBetween, dayKey, weekday } from './util';
 
 export type Filters = {
-  from: string; to: string; staffUserId?: string; serviceId?: string; dealId?: string;
+  from: string; to: string;
+  /** Who created the sale. */
+  staffUserId?: string;
+  /** Who did the service. */
+  servedById?: string;
+  serviceId?: string; dealId?: string;
   method?: string; status?: string;
 };
 
@@ -25,6 +30,7 @@ export function matches(tx: Transaction, f: Filters, timeZone: string): boolean 
   const day = dayKey(tx.createdAt, timeZone);
   if (day < f.from || day > f.to) return false;
   if (f.staffUserId && tx.staffUserId !== f.staffUserId) return false;
+  if (f.servedById && tx.servedByStaffId !== f.servedById) return false;
   if (f.method && tx.paymentMethod !== f.method) return false;
   if (f.status ? tx.status !== f.status : tx.status === 'cancelled') return false;
   if (f.serviceId && !tx.lines.some((l) => l.components.some((c) => c.serviceId === f.serviceId))) return false;
@@ -181,7 +187,7 @@ export function dashboard(input: {
   })));
 
   // Expenses belong to the salon as a whole, so profit is only meaningful without sales filters.
-  const narrowed = !!(filters.staffUserId || filters.serviceId || filters.dealId || filters.method || filters.status);
+  const narrowed = !!(filters.staffUserId || filters.servedById || filters.serviceId || filters.dealId || filters.method || filters.status);
   const expenseTotal = expenses
     .filter((e) => !e.voided && e.date >= filters.from && e.date <= filters.to)
     .reduce((a, e) => a + e.amount, 0);

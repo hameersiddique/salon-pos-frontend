@@ -61,7 +61,8 @@ export default function Reports() {
   const selects = attendance
     ? [{ key: 'staffId', all: 'All staff', options: people.staff.map((s) => [s.id, s.name]) as [string, string][] }]
     : [
-      { key: 'staffUserId', all: 'All staff', options: people.users.map((u) => [u.id, u.name]) as [string, string][] },
+      { key: 'servedById', all: 'Served by: all staff', options: people.staff.map((s) => [s.id, s.name]) as [string, string][] },
+      { key: 'staffUserId', all: 'Created by: anyone', options: people.users.map((u) => [u.id, u.name]) as [string, string][] },
       { key: 'serviceId', all: 'All services', options: services.map((s) => [s.id, s.name]) as [string, string][] },
       { key: 'dealId', all: 'All deals', options: deals.map((d) => [d.id, d.name]) as [string, string][] },
       { key: 'method', all: 'All payment methods', options: app.settings.paymentMethods.map((m) => [m.code, m.name]) as [string, string][] },

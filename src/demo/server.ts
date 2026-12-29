@@ -1,12 +1,12 @@
 // Demo mode: the same API as the NestJS backend, served from browser storage.
 // It exists so the frontend can be tried before the backend is connected. It is not secure.
 import { dashboard, toSales, type Filters, type Granularity } from '../core/analytics';
-import { decideScan, summarizeDays, summarizeStaff } from '../core/attendance';
+import { decideScan, shiftFor, summarizeDays, summarizeStaff } from '../core/attendance';
 import { ALL_PERMISSIONS, can, effectivePermissions } from '../core/permissions';
 import { buildQuote, dealOriginal, dealPrice, isDealAvailable, RuleError } from '../core/pricing';
 import { buildReport, reportPermission } from '../core/reports';
-import type { ManualDiscount, SessionUser, Transaction } from '../core/types';
-import { addDays, dayKey, isDate, localToUtc, normalizePhone, passwordProblem } from '../core/util';
+import type { ManualDiscount, SessionUser, Staff, StaffDay, Transaction } from '../core/types';
+import { addDays, dayKey, isDate, localToUtc, normalizeCnic, normalizePhone, passwordProblem } from '../core/util';
 import { createSeed, DEMO_VERSION, type DemoDb } from './seed';
 
 export class DemoError extends Error {
@@ -87,7 +87,7 @@ function filtersFrom(db: DemoDb, q: Record<string, string>): Filters & { staffId
   const today = dayKey(new Date(), db.settings.timezone);
   return {
     from: isDate(q.from) ? q.from : addDays(today, -29), to: isDate(q.to) ? q.to : today,
-    staffUserId: q.staffUserId || undefined, serviceId: q.serviceId || undefined, dealId: q.dealId || undefined,
+    staffUserId: q.staffUserId || undefined, servedById: q.servedById || undefined, serviceId: q.serviceId || undefined, dealId: q.dealId || undefined,
     method: q.method || undefined, status: q.status || undefined, staffId: q.staffId || undefined,
     customerId: q.customerId || undefined,
   };
@@ -258,12 +258,17 @@ route('POST', 'transactions', 'transactions.create', (c) => {
     if (deal.maxTotalUses !== null && used() + asked > deal.maxTotalUses) fail(409, `"${deal.name}" has reached its usage limit.`);
     if (deal.maxUsesPerCustomer !== null && used(customer!.id) + asked > deal.maxUsesPerCustomer) fail(409, `This customer has already used "${deal.name}" the allowed number of times.`);
   }
+  // Who did the service: the person billing unless someone else is chosen.
+  const servedId: string | null = c.body.servedByStaffId === undefined ? c.user.staffId : c.body.servedByStaffId;
+  const servedBy = servedId ? find(c.db.staff, servedId, 'The staff member who served') : null;
+  if (servedBy && servedBy.status !== 'active') fail(400, `${servedBy.name} is not an active staff member.`);
   const seq = ++c.db.seq;
   const at = nowIso();
   const tx: Transaction & { idempotencyKey: string } = {
     ...quote, id: uid(), idempotencyKey: key, number: `TXN-${dayKey(at, c.db.settings.timezone).replace(/-/g, '')}-${String(seq).padStart(5, '0')}`,
     receiptNo: `R-${String(seq).padStart(6, '0')}`, createdAt: at, customerId: customer!.id, customerName: customer!.name,
-    customerPhone: customer!.phone, staffUserId: c.user.id, staffName: c.user.name, paymentMethod: method.code,
+    customerPhone: customer!.phone, staffUserId: c.user.id, staffName: c.user.name,
+    servedByStaffId: servedBy?.id ?? null, servedByName: servedBy?.name ?? c.user.name, paymentMethod: method.code,
     paymentStatus: 'paid', amountReceived: received, change: received - quote.total, reference: String(c.body.reference ?? ''),
     status: 'completed', refunded: 0, refunds: [], manualReason: quote.manualDiscount ? String(c.body.manualDiscount.reason) : '',
     cancelReason: '', printCount: 0,
@@ -339,18 +344,37 @@ function assertMayGrant(c: Ctx, permissions: string[]) {
   const extra = permissions.filter((p) => !can(c.user, p));
   if (extra.length) fail(403, `You cannot grant permissions you do not have: ${extra.join(', ')}.`);
 }
-route('GET', 'staff', 'staff.view', (c) => c.db.staff.map((s) => ({ ...s, salary: can(c.user, 'staff.update') ? s.salary : null })));
-route('GET', 'staff/options', ['dashboard.view', 'reports.view', 'attendance.view', 'attendance.manage', 'transactions.view', 'staff.view', 'devices.manage'], (c) => ({
+/** Salary and the full CNIC are only for people who may edit staff. */
+const shownStaff = (c: Ctx, s: Staff): Staff => (can(c.user, 'staff.update') ? s
+  : { ...s, salary: null, cnic: s.cnic ? `${s.cnic.slice(0, 5)}-*******-${s.cnic.slice(-1)}` : '' });
+route('GET', 'staff', 'staff.view', (c) => c.db.staff.map((s) => shownStaff(c, s)));
+route('GET', 'staff/options', ['dashboard.view', 'reports.view', 'attendance.view', 'attendance.manage', 'transactions.view', 'transactions.create', 'staff.view', 'devices.manage'], (c) => ({
   staff: c.db.staff.filter((s) => s.status === 'active').map((s) => ({ id: s.id, name: s.name })),
   users: c.db.users.map((u) => ({ id: u.id, name: u.name })),
 }));
-function staffFields(c: Ctx, body: any) {
+function scheduleFrom(value: unknown): StaffDay[] | null {
+  if (value === null || value === undefined) return null;
+  const list = Array.isArray(value) ? value : fail(400, 'The working days are not valid.');
+  if (!list.length || list.length > 7) fail(400, 'Choose at least one working day.');
+  const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const days = list.map((d: any) => {
+    if (!Number.isInteger(d?.day) || d.day < 0 || d.day > 6 || !hhmm.test(d.start) || !hhmm.test(d.end)) fail(400, 'Each working day needs a start and end time such as 09:30.');
+    if (d.start === d.end) fail(400, 'A working day needs different start and end times.');
+    return { day: d.day as number, start: d.start as string, end: d.end as string };
+  });
+  if (new Set(days.map((d) => d.day)).size !== days.length) fail(400, 'Each working day can be listed only once.');
+  return days.sort((a, b) => a.day - b.day);
+}
+function staffFields(c: Ctx, body: any, id: string | null) {
+  const cnic = normalizeCnic(String(body.cnic ?? '')) ?? fail(400, 'CNIC must be 13 digits, such as 35202-1234567-1');
+  const clash = c.db.staff.find((s) => s.cnic === cnic && s.id !== id);
+  if (clash) fail(409, `${clash.name} is already registered with this CNIC.`);
   return {
-    name: need(body.name, 'Name'), phone: need(body.phone, 'Contact number'), email: need(body.email, 'Email').toLowerCase(),
+    name: need(body.name, 'Name'), phone: need(body.phone, 'Contact number'), email: need(body.email, 'Email').toLowerCase(), cnic,
     address: String(body.address ?? ''), photo: String(body.photo ?? ''), designation: need(body.designation, 'Designation'),
     joiningDate: isDate(body.joiningDate) ? body.joiningDate : fail(400, 'Joining date is required.'),
     salary: body.salary === null || body.salary === undefined || body.salary === '' ? null : whole(body.salary, 'Salary'),
-    status: body.status ?? 'active', shiftStart: body.shiftStart || null, shiftEnd: body.shiftEnd || null,
+    status: body.status ?? 'active', schedule: scheduleFrom(body.schedule),
   };
 }
 function access(c: Ctx, body: any) {
@@ -361,7 +385,7 @@ function access(c: Ctx, body: any) {
   return { roleIds, grants, denies };
 }
 route('POST', 'staff', 'staff.create', (c) => {
-  const staff = { id: uid(), createdAt: nowIso(), userId: null, portalEnabled: false, ...staffFields(c, c.body), ...access(c, c.body) };
+  const staff = { id: uid(), createdAt: nowIso(), userId: null, portalEnabled: false, hasCnicFront: false, hasCnicBack: false, ...staffFields(c, c.body, null), ...access(c, c.body) };
   c.db.staff.push(staff);
   audit(c, 'staff', 'create', staff.id, null, { name: staff.name });
   return staff;
@@ -377,7 +401,7 @@ route('PATCH', 'staff/:id', 'staff.update', (c) => {
   const merged = { ...s, ...c.body };
   const changesAccess = ['roleIds', 'grants', 'denies'].some((k) => c.body[k] !== undefined && JSON.stringify(c.body[k]) !== JSON.stringify((s as any)[k]));
   if (changesAccess) { guardTarget(c, s.id); Object.assign(s, access(c, merged)); }
-  Object.assign(s, staffFields(c, merged));
+  Object.assign(s, staffFields(c, merged, s.id));
   const user = c.db.users.find((u) => u.id === s.userId);
   if (user) Object.assign(user, { name: s.name, email: s.email });
   audit(c, 'staff', 'update', s.id, before, { ...s, photo: undefined });
@@ -403,6 +427,32 @@ route('POST', 'staff/:id/access', 'staff.update', (c) => {
 route('POST', 'staff/:id/revoke-sessions', 'staff.update', (c) => {
   audit(c, 'staff', 'sessions_revoked', find(c.db.staff, c.params[0], 'Staff member').id);
   return { revoked: 0 };
+});
+const documentKind = (kind: string) => (kind === 'cnic_front' || kind === 'cnic_back' ? kind : fail(400, 'Unknown document.'));
+const flag = (kind: 'cnic_front' | 'cnic_back') => (kind === 'cnic_front' ? 'hasCnicFront' : 'hasCnicBack');
+route('GET', 'staff/:id/documents/:kind', 'staff.update', (c) => {
+  const s = find(c.db.staff, c.params[0], 'Staff member');
+  const data = c.db.documents[`${s.id}:${documentKind(c.params[1])}`] ?? fail(404, 'No image has been uploaded.');
+  return { kind: c.params[1], data, uploadedByName: '', createdAt: nowIso() };
+});
+route('POST', 'staff/:id/documents/:kind', 'staff.update', (c) => {
+  const s = find(c.db.staff, c.params[0], 'Staff member');
+  const kind = documentKind(c.params[1]);
+  const data = String(c.body.data ?? '');
+  if (!/^data:image\/(png|jpeg);base64,/.test(data) || data.length > 540_000) fail(400, 'The card image must be a PNG or JPEG under 400 KB');
+  const replaced = s[flag(kind)];
+  c.db.documents[`${s.id}:${kind}`] = data;
+  s[flag(kind)] = true;
+  audit(c, 'staff', replaced ? 'document_replaced' : 'document_uploaded', s.id, null, { kind });
+  return s;
+});
+route('DELETE', 'staff/:id/documents/:kind', 'staff.update', (c) => {
+  const s = find(c.db.staff, c.params[0], 'Staff member');
+  const kind = documentKind(c.params[1]);
+  delete c.db.documents[`${s.id}:${kind}`];
+  s[flag(kind)] = false;
+  audit(c, 'staff', 'document_removed', s.id, null, { kind });
+  return s;
 });
 route('GET', 'staff/:id/activity', 'staff.update', (c) => {
   const s = find(c.db.staff, c.params[0], 'Staff member');
@@ -460,9 +510,11 @@ route('GET', 'attendance/today', 'attendance.view', (c) => {
   const days = summarizeDays(c.db.attendance.filter((r) => r.date === today), c.db.staff, c.db.settings);
   return c.db.staff.filter((s) => s.status === 'active').map((s) => {
     const day = days.find((d) => d.staffId === s.id);
+    const shift = shiftFor(s, today, c.db.settings);
     return {
       staffId: s.id, staffName: s.name, designation: s.designation,
-      status: !day ? 'absent' : day.lastOut ? 'out' : 'in',
+      status: day ? (day.lastOut ? 'out' : 'in') : shift ? 'absent' : 'off',
+      shiftStart: shift?.start ?? null, shiftEnd: shift?.end ?? null,
       firstIn: day?.firstIn ?? null, lastOut: day?.lastOut ?? null, lateMinutes: day?.lateMinutes ?? 0,
       earlyMinutes: day?.earlyMinutes ?? 0, minutes: day?.minutes ?? 0,
     };

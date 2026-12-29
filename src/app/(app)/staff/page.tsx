@@ -1,12 +1,27 @@
 'use client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { PERMISSION_GROUPS } from '@/core/permissions';
-import type { AuditLog, Role, Staff } from '@/core/types';
+import type { AuditLog, Role, Staff, StaffDay, StaffDocumentKind } from '@/core/types';
+import { normalizeCnic } from '@/core/util';
 import { api } from '@/lib/api';
 import { useApp } from '@/lib/app';
+import { shrinkImage } from '@/lib/image';
 import { Badge, FormModal, Modal, PageHeader, Status, Table, Tabs, useAction, useLoad, type FieldDef } from '@/lib/ui';
 
 type Editing = Partial<Staff>;
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const SIDES: [StaffDocumentKind, string][] = [['cnic_front', 'CNIC front'], ['cnic_back', 'CNIC back']];
+/** A picked image to upload, or an uploaded one to delete, when the form is saved. */
+type DocChange = { data: string } | { remove: true };
+
+/** "Mon–Sat 09:00–17:00", grouping days that share the same hours. */
+function describeSchedule(schedule: StaffDay[] | null): string {
+  if (!schedule) return 'Salon hours';
+  const groups = new Map<string, number[]>();
+  for (const d of schedule) groups.set(`${d.start}–${d.end}`, [...(groups.get(`${d.start}–${d.end}`) ?? []), d.day]);
+  return [...groups.entries()].map(([hours, days]) => `${days.map((d) => DAYS[d].slice(0, 3)).join(', ')} ${hours}`).join('; ');
+}
 
 export default function StaffAndRoles() {
   const app = useApp();
@@ -29,11 +44,19 @@ function StaffList({ roles }: { roles: Role[] }) {
   const [activity, setActivity] = useState<{ name: string; logs: AuditLog[] } | null>(null);
   const [overrides, setOverrides] = useState<{ grants: string[]; denies: string[] }>({ grants: [], denies: [] });
   const [photo, setPhoto] = useState('');
+  const [schedule, setSchedule] = useState<StaffDay[] | null>(null);
+  const [docs, setDocs] = useState<Partial<Record<StaffDocumentKind, DocChange>>>({});
+  const [viewing, setViewing] = useState<{ title: string; data: string } | null>(null);
+  // Set once a new profile is saved, so retrying after a failed image upload does not add the person twice.
+  const savedId = useRef<string | null>(null);
   const { run } = useAction();
 
   const open = (s: Editing) => {
     setOverrides({ grants: s.grants ?? [], denies: s.denies ?? [] });
     setPhoto(s.photo ?? '');
+    setSchedule(s.schedule ?? null);
+    setDocs({});
+    savedId.current = s.id ?? null;
     setEditing(s);
   };
   const mode = (p: string) => (overrides.grants.includes(p) ? 'allow' : overrides.denies.includes(p) ? 'deny' : '');
@@ -44,11 +67,11 @@ function StaffList({ roles }: { roles: Role[] }) {
 
   const fields: FieldDef[] = [
     { key: 'name', label: 'Full name', required: true }, { key: 'designation', label: 'Designation', required: true },
+    { key: 'cnic', label: 'CNIC number', required: true, hint: '13 digits, such as 35202-1234567-1' },
     { key: 'phone', label: 'Contact number', required: true }, { key: 'email', label: 'Email', type: 'email', required: true },
     { key: 'address', label: 'Address', full: true },
     { key: 'joiningDate', label: 'Joining date', type: 'date', required: true },
     { key: 'status', label: 'Employment status', type: 'select', required: true, options: [['active', 'Active'], ['inactive', 'Inactive'], ['suspended', 'Suspended'], ['terminated', 'Terminated']] },
-    { key: 'shiftStart', label: 'Own shift start', type: 'time', hint: 'Blank uses salon hours.' }, { key: 'shiftEnd', label: 'Own shift end', type: 'time' },
     ...(app.can('staff.update') ? [{ key: 'salary', label: `Salary (${app.settings.currency}, optional)`, type: 'money' as const, full: true }] : []),
     { key: 'roleIds', label: 'Roles', type: 'multicheck', options: roles.map((r) => [r.id, r.name]) },
   ];
@@ -66,6 +89,13 @@ function StaffList({ roles }: { roles: Role[] }) {
               </div>
             ) },
             { header: 'Contact', cell: (s) => <>{s.phone}<div className="hint">{s.email}</div></> },
+            { header: 'CNIC', cell: (s) => (
+              <>
+                <span className="whitespace-nowrap tabular-nums">{s.cnic || <Badge tone="warn">Missing</Badge>}</span>
+                {app.can('staff.update') && <div className="hint">{s.hasCnicFront && s.hasCnicBack ? 'Card on file' : s.hasCnicFront || s.hasCnicBack ? 'One side on file' : 'No card image'}</div>}
+              </>
+            ) },
+            { header: 'Working days', cell: (s) => <span className={s.schedule ? '' : 'text-muted'}>{describeSchedule(s.schedule)}</span> },
             { header: 'Joined', cell: (s) => s.joiningDate },
             { header: 'Roles', cell: (s) => s.roleIds.map((id) => roles.find((r) => r.id === id)?.name).join(', ') },
             { header: 'Status', cell: (s) => <Badge tone={s.status === 'active' ? 'ok' : 'warn'}>{s.status}</Badge> },
@@ -84,9 +114,66 @@ function StaffList({ roles }: { roles: Role[] }) {
       {editing && (
         <FormModal title={editing.id ? 'Edit staff member' : 'Add staff member'} fields={fields} initial={editing} onClose={() => setEditing(null)}
           onSubmit={async (body) => {
-            await api(editing.id ? `staff/${editing.id}` : 'staff', { method: editing.id ? 'PATCH' : 'POST', body: { ...body, ...overrides, photo } });
-            await list.reload();
+            const cnic = normalizeCnic(body.cnic);
+            if (!cnic) throw new Error('CNIC must be 13 digits, such as 35202-1234567-1.');
+            if (schedule && !schedule.length) throw new Error('Choose at least one working day, or use the salon hours.');
+            if (schedule?.some((d) => !d.start || !d.end)) throw new Error('Enter a start and end time for each working day.');
+            const id = savedId.current;
+            const saved = await api<Staff>(id ? `staff/${id}` : 'staff', { method: id ? 'PATCH' : 'POST', body: { ...body, cnic, ...overrides, photo, schedule } });
+            savedId.current = saved.id;
+            try {
+              for (const [kind, change] of Object.entries(docs) as [StaffDocumentKind, DocChange][]) {
+                if ('data' in change) await api(`staff/${saved.id}/documents/${kind}`, { method: 'POST', body: { data: change.data } });
+                else await api(`staff/${saved.id}/documents/${kind}`, { method: 'DELETE' });
+                setDocs((d) => { const { [kind]: _, ...rest } = d; return rest; });
+              }
+            } finally {
+              await list.reload();
+            }
           }}>
+          <ScheduleEditor value={schedule} onChange={setSchedule} salon={`${app.settings.workingDays.map((d) => DAYS[d].slice(0, 3)).join(', ')} ${app.settings.workStart}–${app.settings.workEnd}`} />
+          <fieldset className="mt-3">
+            <legend className="label">CNIC card images (PNG or JPEG; large photos are reduced automatically)</legend>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {SIDES.map(([kind, label]) => {
+                const change = docs[kind];
+                const uploaded = !!editing[kind === 'cnic_front' ? 'hasCnicFront' : 'hasCnicBack'];
+                const pending = change && 'data' in change ? change.data : '';
+                const has = !!pending || (uploaded && !(change && 'remove' in change));
+                return (
+                  <div key={kind} className="rounded-md border border-line p-2">
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <strong>{label}</strong>
+                      <Badge tone={has ? 'ok' : 'plain'}>{pending ? 'Ready to upload' : has ? 'On file' : change ? 'Will be removed' : 'None'}</Badge>
+                    </div>
+                    {pending && <img src={pending} alt={`${label} preview`} className="mb-2 max-h-28 w-full rounded object-contain" />}
+                    <input aria-label={`${label} image`} type="file" accept="image/png,image/jpeg" className="w-full text-[13px]" onChange={async (e) => {
+                      const input = e.target;
+                      const file = input.files?.[0];
+                      if (!file) return;
+                      try {
+                        const data = await shrinkImage(file);
+                        setDocs((d) => ({ ...d, [kind]: { data } }));
+                      } catch (error) {
+                        app.toast((error as Error).message, 'error');
+                        input.value = '';
+                      }
+                    }} />
+                    <div className="mt-1 flex gap-1">
+                      {uploaded && !change && editing.id && (
+                        <button type="button" className="btn btn-sm" onClick={() => run(async () => {
+                          const doc = await api<{ data: string }>(`staff/${editing.id}/documents/${kind}`);
+                          setViewing({ title: `${label}: ${editing.name}`, data: doc.data });
+                        })}>View</button>
+                      )}
+                      {uploaded && !change && <button type="button" className="btn btn-sm btn-danger" onClick={() => setDocs((d) => ({ ...d, [kind]: { remove: true } }))}>Remove</button>}
+                      {change && <button type="button" className="btn btn-sm" onClick={() => setDocs((d) => { const { [kind]: _, ...rest } = d; return rest; })}>Undo</button>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </fieldset>
           <div className="mt-3">
             <label className="label" htmlFor="photo">Profile picture (optional, PNG or JPEG under 200 KB)</label>
             <input id="photo" type="file" accept="image/png,image/jpeg" onChange={(e) => {
@@ -112,6 +199,12 @@ function StaffList({ roles }: { roles: Role[] }) {
             </div>
           </details>
         </FormModal>
+      )}
+
+      {viewing && (
+        <Modal title={viewing.title} onClose={() => setViewing(null)} wide>
+          <img src={viewing.data} alt={viewing.title} className="mx-auto max-h-[70vh] w-auto" />
+        </Modal>
       )}
 
       {access && (
@@ -141,6 +234,58 @@ function StaffList({ roles }: { roles: Role[] }) {
         </Modal>
       )}
     </>
+  );
+}
+
+/** Each person's own working days and hours, or the salon's. */
+function ScheduleEditor({ value, onChange, salon }: { value: StaffDay[] | null; onChange: (v: StaffDay[] | null) => void; salon: string }) {
+  const custom = value !== null;
+  const [last, setLast] = useState({ start: '10:00', end: '18:00' });
+  const row = (day: number) => value?.find((d) => d.day === day);
+  const setDay = (day: number, patch: Partial<StaffDay> | null) => {
+    const others = (value ?? []).filter((d) => d.day !== day);
+    if (patch === null) return onChange(others);
+    const next = { ...(row(day) ?? { day, ...last }), ...patch };
+    if (next.start && next.end) setLast({ start: next.start, end: next.end });
+    onChange([...others, next].sort((a, b) => a.day - b.day));
+  };
+  return (
+    <fieldset className="mt-3">
+      <legend className="label">Working days and hours</legend>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={!custom} onChange={(e) => onChange(e.target.checked ? null : [1, 2, 3, 4, 6].map((day) => ({ day, ...last })))} />
+        Same as the salon ({salon})
+      </label>
+      {custom && (
+        <div className="mt-2 rounded-md border border-line">
+          {DAYS.map((name, day) => {
+            const d = row(day);
+            return (
+              <div key={day} className="flex flex-wrap items-center gap-2 border-b border-line px-2 py-1 last:border-0">
+                <label className="flex w-32 items-center gap-2">
+                  <input type="checkbox" checked={!!d} onChange={(e) => setDay(day, e.target.checked ? {} : null)} /> {name}
+                </label>
+                {d ? (
+                  <>
+                    <input aria-label={`${name} start`} type="time" className="input !w-auto" required value={d.start} onChange={(e) => setDay(day, { start: e.target.value })} />
+                    <span>to</span>
+                    <input aria-label={`${name} end`} type="time" className="input !w-auto" required value={d.end} onChange={(e) => setDay(day, { end: e.target.value })} />
+                    {d.end && d.start && d.end <= d.start && <span className="hint">ends next day</span>}
+                  </>
+                ) : <span className="hint">Day off</span>}
+              </div>
+            );
+          })}
+          {value!.length > 1 && (
+            <div className="px-2 py-1">
+              <button type="button" className="btn btn-sm" onClick={() => onChange(value!.map((d) => ({ ...d, start: value![0].start, end: value![0].end })))}>
+                Use {DAYS[value![0].day]}&apos;s hours for every day
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </fieldset>
   );
 }
 

@@ -8,7 +8,7 @@ import { Badge, FilterBar, FormModal, PageHeader, Status, Table, Tabs, useAction
 
 type Summary = { staffId: string; staffName: string; expectedDays: number; presentDays: number; attendancePct: number; minutes: number; overtimeMinutes: number; lateDays: number; earlyDays: number; missingCheckouts: number };
 type Data = { records: AttendanceRecord[]; days: DaySummary[]; summary: Summary[]; open?: boolean };
-type TodayRow = { staffId: string; staffName: string; designation: string; status: 'in' | 'out' | 'absent'; firstIn: string | null; lastOut: string | null; lateMinutes: number; earlyMinutes: number; minutes: number };
+type TodayRow = { staffId: string; staffName: string; designation: string; status: 'in' | 'out' | 'absent' | 'off'; shiftStart: string | null; shiftEnd: string | null; firstIn: string | null; lastOut: string | null; lateMinutes: number; earlyMinutes: number; minutes: number };
 type Tab = 'today' | 'history' | 'summary' | 'mine';
 
 export const hours = (m: number) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
@@ -74,12 +74,13 @@ function Today({ version }: { version: number }) {
     <Status error={data.error} loading={!data.data && data.loading}>
       <div className="mb-3 flex flex-wrap gap-4 font-semibold">
         <span>Checked in: {count('in')}</span><span>Checked out: {count('out')}</span><span>Not in: {count('absent')}</span>
-        <span>Late: {rows.filter((r) => r.lateMinutes).length}</span>
+        <span>Day off: {count('off')}</span><span>Late: {rows.filter((r) => r.lateMinutes).length}</span>
       </div>
       <div className="panel">
         <Table rows={rows} empty="No active staff." columns={[
           { header: 'Staff', cell: (r) => <><strong>{r.staffName}</strong><div className="hint">{r.designation}</div></> },
-          { header: 'Status', cell: (r) => <Badge tone={r.status === 'in' ? 'ok' : r.status === 'out' ? 'plain' : 'warn'}>{r.status === 'in' ? 'Checked in' : r.status === 'out' ? 'Checked out' : 'Not in'}</Badge> },
+          { header: 'Today\'s shift', cell: (r) => (r.shiftStart ? `${r.shiftStart}–${r.shiftEnd}` : <span className="text-muted">Day off</span>) },
+          { header: 'Status', cell: (r) => <Badge tone={r.status === 'in' ? 'ok' : r.status === 'absent' ? 'warn' : 'plain'}>{({ in: 'Checked in', out: 'Checked out', absent: 'Not in', off: 'Day off' } as const)[r.status]}</Badge> },
           { header: 'First in', cell: (r) => (r.firstIn ? app.time(r.firstIn) : '') },
           { header: 'Last out', cell: (r) => (r.lastOut ? app.time(r.lastOut) : '') },
           { header: 'Late', num: true, cell: (r) => (r.lateMinutes ? `${r.lateMinutes} min` : '') },
@@ -112,7 +113,7 @@ function Ranged({ path, filters, version, view, onEdit, onChange }: {
         <div className="panel mb-4">
           <Table rows={d.summary} columns={[
             { header: 'Staff', cell: (s) => <strong>{s.staffName}</strong> },
-            { header: 'Present', num: true, cell: (s) => `${s.presentDays} of ${s.expectedDays}` },
+            { header: 'Present', num: true, cell: (s) => `${s.presentDays} of ${s.expectedDays} working days` },
             { header: 'Attendance', num: true, cell: (s) => `${s.attendancePct}%` },
             { header: 'Working hours', num: true, cell: (s) => hours(s.minutes) },
             { header: 'Overtime', num: true, cell: (s) => hours(s.overtimeMinutes) },

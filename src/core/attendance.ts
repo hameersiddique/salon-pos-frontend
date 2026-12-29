@@ -1,4 +1,4 @@
-import type { AttendanceRecord, Settings, Staff } from './types';
+import type { AttendanceRecord, Settings, Staff, StaffDay } from './types';
 import { addDays, datesBetween, dayKey, localToUtc, weekday } from './util';
 
 export type ScanDecision =
@@ -32,18 +32,27 @@ export function decideScan(records: AttendanceRecord[], at: Date, settings: Sett
   return { action: 'check_in', date };
 }
 
-export function shiftFor(staff: Pick<Staff, 'shiftStart' | 'shiftEnd'>, date: string, settings: Settings) {
-  const start = staff.shiftStart || settings.workStart;
-  const end = staff.shiftEnd || settings.workEnd;
-  const startAt = localToUtc(date, start, settings.timezone);
-  const endAt = localToUtc(end <= start ? addDays(date, 1) : date, end, settings.timezone);
-  return { startAt, endAt, minutes: (endAt.getTime() - startAt.getTime()) / 60_000 };
+/** The hours a person is expected to work each weekday: their own schedule, or the salon's when they have none. */
+export function weekPlan(staff: Pick<Staff, 'schedule'>, settings: Settings): StaffDay[] {
+  if (staff.schedule) return [...staff.schedule].sort((a, b) => a.day - b.day);
+  return settings.workingDays.map((day) => ({ day, start: settings.workStart, end: settings.workEnd }));
+}
+
+/** The shift a person is expected to work on a salon-local date, or null on their day off. */
+export function shiftFor(staff: Pick<Staff, 'schedule'>, date: string, settings: Settings) {
+  const plan = weekPlan(staff, settings).find((d) => d.day === weekday(date));
+  if (!plan) return null;
+  const startAt = localToUtc(date, plan.start, settings.timezone);
+  const endAt = localToUtc(plan.end <= plan.start ? addDays(date, 1) : date, plan.end, settings.timezone);
+  return { start: plan.start, end: plan.end, startAt, endAt, minutes: (endAt.getTime() - startAt.getTime()) / 60_000 };
 }
 
 export type DaySummary = {
   staffId: string; staffName: string; date: string; firstIn: string; lastOut: string | null;
   minutes: number; lateMinutes: number; earlyMinutes: number; overtimeMinutes: number;
   missingCheckout: boolean; sources: string[];
+  /** False when the person came in on one of their days off. */
+  scheduled: boolean;
 };
 
 export function summarizeDays(
@@ -57,20 +66,21 @@ export function summarizeDays(
   return [...groups.values()].map((list) => {
     list.sort((a, b) => a.checkIn.localeCompare(b.checkIn));
     const { staffId, staffName, date } = list[0];
-    const person = staff.find((s) => s.id === staffId) ?? { shiftStart: null, shiftEnd: null };
+    const person = staff.find((s) => s.id === staffId) ?? { schedule: null };
     const shift = shiftFor(person, date, settings);
     const minutes = list.reduce(
       (sum, r) => sum + (r.checkOut ? Math.round((Date.parse(r.checkOut) - Date.parse(r.checkIn)) / 60_000) : 0), 0);
     const last = list[list.length - 1];
     const stillOpen = !last.checkOut && now.getTime() - Date.parse(last.checkIn) <= settings.maxShiftHours * 3_600_000;
-    const working = settings.workingDays.includes(weekday(date));
-    const late = Math.round((Date.parse(list[0].checkIn) - shift.startAt.getTime()) / 60_000);
-    const early = last.checkOut ? Math.round((shift.endAt.getTime() - Date.parse(last.checkOut)) / 60_000) : 0;
+    const late = shift ? Math.round((Date.parse(list[0].checkIn) - shift.startAt.getTime()) / 60_000) : 0;
+    const early = shift && last.checkOut ? Math.round((shift.endAt.getTime() - Date.parse(last.checkOut)) / 60_000) : 0;
     return {
       staffId, staffName, date, firstIn: list[0].checkIn, lastOut: last.checkOut, minutes,
-      lateMinutes: working && late > settings.graceMinutes ? late : 0,
-      earlyMinutes: working && early > settings.earlyGraceMinutes ? early : 0,
-      overtimeMinutes: Math.max(0, minutes - (working ? shift.minutes : 0)),
+      lateMinutes: late > settings.graceMinutes ? late : 0,
+      earlyMinutes: early > settings.earlyGraceMinutes ? early : 0,
+      // Every minute worked on a day off is overtime.
+      overtimeMinutes: Math.max(0, minutes - (shift?.minutes ?? 0)),
+      scheduled: !!shift,
       missingCheckout: list.some((r) => !r.checkOut) && !stillOpen,
       sources: [...new Set(list.flatMap((r) => [r.source, r.outSource ?? r.source]))],
     };
@@ -87,9 +97,9 @@ export function summarizeStaff(
     .map((s) => {
       const mine = days.filter((d) => d.staffId === s.id);
       const start = s.joiningDate > from ? s.joiningDate : from;
-      const expected = datesBetween(start, to < today ? to : today)
-        .filter((d) => settings.workingDays.includes(weekday(d))).length;
-      const attendedWorking = mine.filter((d) => settings.workingDays.includes(weekday(d.date))).length;
+      const workdays = new Set(weekPlan(s, settings).map((d) => d.day));
+      const expected = datesBetween(start, to < today ? to : today).filter((d) => workdays.has(weekday(d))).length;
+      const attendedWorking = mine.filter((d) => d.scheduled).length;
       const sum = (pick: (d: DaySummary) => number) => mine.reduce((a, d) => a + pick(d), 0);
       return {
         staffId: s.id, staffName: s.name, expectedDays: expected, presentDays: mine.length,

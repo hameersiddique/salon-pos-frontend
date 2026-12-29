@@ -20,6 +20,13 @@ export function normalizePhone(input: string, countryCode = '965'): string | nul
   return digits.length >= 8 && digits.length <= 15 ? `+${digits}` : null;
 }
 
+/** Format a Pakistani CNIC as 12345-1234567-1. Accepts it with or without dashes; null if it is not 13 digits. */
+export function normalizeCnic(input: string): string | null {
+  const digits = (input || '').replace(/[\s-]/g, '');
+  if (!/^\d{13}$/.test(digits)) return null;
+  return `${digits.slice(0, 5)}-${digits.slice(5, 12)}-${digits.slice(12)}`;
+}
+
 export function passwordProblem(password: string): string | null {
   if (password.length < 10) return 'Use at least 10 characters.';
   if (password.length > 128) return 'Use at most 128 characters.';

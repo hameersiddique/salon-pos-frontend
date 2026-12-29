@@ -43,11 +43,11 @@ export default function Dashboard() {
   const { preset, ...query } = filters;
   const data = useLoad(() => api<DashboardData>('dashboard', { query: { ...query, granularity } }), [JSON.stringify(query), granularity]);
   const options = useLoad(() => Promise.all([
-    api<{ users: { id: string; name: string }[] }>('staff/options'),
+    api<{ staff: { id: string; name: string }[] }>('staff/options'),
     app.can('catalog.view') ? api<Service[]>('services') : Promise.resolve([] as Service[]),
     app.can('catalog.view') ? api<Deal[]>('deals') : Promise.resolve([] as Deal[]),
   ]), []);
-  const [people, services, deals] = options.data ?? [{ users: [] }, [], []];
+  const [people, services, deals] = options.data ?? [{ staff: [] }, [], []];
   const d = data.data;
 
   const compact = (v: number) => fromMillis(v, 0);
@@ -97,7 +97,7 @@ export default function Dashboard() {
     <>
       <PageHeader title="Dashboard" />
       <FilterBar filters={filters} set={setFilters} selects={[
-        { key: 'staffUserId', all: 'All staff', options: people.users.map((u) => [u.id, u.name]) },
+        { key: 'servedById', all: 'Served by: all staff', options: people.staff.map((s) => [s.id, s.name]) },
         { key: 'serviceId', all: 'All services', options: services.map((s) => [s.id, s.name]) },
         { key: 'dealId', all: 'All deals', options: deals.map((x) => [x.id, x.name]) },
         { key: 'method', all: 'All payment methods', options: app.settings.paymentMethods.map((m) => [m.code, m.name]) },

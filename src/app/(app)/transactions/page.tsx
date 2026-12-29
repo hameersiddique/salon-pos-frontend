@@ -19,7 +19,7 @@ export default function Transactions() {
   const { preset, ...query } = filters;
   const list = useLoad(() => api<Page>('transactions', { query: { ...query, search, page } }), [JSON.stringify(query), search, page]);
   const options = useLoad(async () => (app.can('reports.view') || app.can('dashboard.view') || app.can('transactions.view')
-    ? api<{ users: { id: string; name: string }[] }>('staff/options') : { users: [] }), []);
+    ? api<{ users: { id: string; name: string }[]; staff: { id: string; name: string }[] }>('staff/options') : { users: [], staff: [] }), []);
 
   return (
     <>
@@ -28,7 +28,8 @@ export default function Transactions() {
         {app.can('transactions.export') && app.can('reports.export') && <Link className="btn" href="/reports?type=transactions">Export</Link>}
       </PageHeader>
       <FilterBar filters={filters} set={(p) => { setFilters(p); setPage(1); }} selects={[
-        { key: 'staffUserId', all: 'All staff', options: (options.data?.users ?? []).map((u) => [u.id, u.name]) },
+        { key: 'servedById', all: 'Served by: all staff', options: (options.data?.staff ?? []).map((s) => [s.id, s.name]) },
+        { key: 'staffUserId', all: 'Created by: anyone', options: (options.data?.users ?? []).map((u) => [u.id, u.name]) },
         { key: 'method', all: 'All payment methods', options: app.settings.paymentMethods.map((m) => [m.code, m.name]) },
         { key: 'status', all: 'All statuses', options: [['completed', 'Completed'], ['partially_refunded', 'Partially refunded'], ['refunded', 'Refunded'], ['cancelled', 'Cancelled']] },
       ]} />
