@@ -4,10 +4,11 @@ import { useState } from 'react';
 import { api } from './api';
 import { FormModal, PageHeader, Status, Table, useAction, useLoad, type Column, type FieldDef } from './ui';
 
-export function CrudList<T extends { id: string }>({ title, path, noun, columns, fields, defaults, canCreate, canUpdate, canDelete, extra, hideTitle, toInitial = (row) => row, toBody = (body) => body }: {
+export function CrudList<T extends { id: string }>({ title, path, noun, columns, fields, defaults, canCreate, canUpdate, canDelete, extra, hideTitle, onSaved, toInitial = (row) => row, toBody = (body) => body }: {
   title: string; path: string; noun: string; columns: Column<T>[]; fields: FieldDef[]; defaults: Partial<T>;
   canCreate: boolean; canUpdate: boolean; canDelete: boolean; hideTitle?: boolean;
   extra?: (row: T, reload: () => void) => React.ReactNode;
+  onSaved?: () => void | Promise<void>;
   /** Translate between a stored record and the form, where the two differ. */
   toInitial?: (row: Partial<T>) => Record<string, any>;
   toBody?: (body: Record<string, any>) => Record<string, unknown>;
@@ -42,6 +43,7 @@ export function CrudList<T extends { id: string }>({ title, path, noun, columns,
           onSubmit={async (body) => {
             await api(editing.id ? `${path}/${editing.id}` : path, { method: editing.id ? 'PATCH' : 'POST', body: toBody(body) });
             await list.reload();
+            await onSaved?.();
           }} />
       )}
     </>

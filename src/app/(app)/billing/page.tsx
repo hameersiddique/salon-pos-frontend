@@ -3,10 +3,14 @@ import { Minus, Plus, Search, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { toMillis } from '@/core/money';
-import type { CartItem, Customer, Deal, Quote, Service, Transaction } from '@/core/types';
+import type { Branch, CartItem, Customer, Deal, Quote, Service, Transaction } from '@/core/types';
 import { api } from '@/lib/api';
 import { useApp } from '@/lib/app';
+import { NeedsBranch } from '@/lib/branch';
+import { canRedeem, isLoyaltyOn } from '@/core/loyalty';
+import { StampCard } from '@/lib/loyalty';
 import { ReceiptHeader, Totals } from '@/lib/receipt';
+import { WhatsAppButton } from '@/lib/whatsapp';
 import { Badge, Status, Tabs, useAction, useLoad } from '@/lib/ui';
 
 type DealView = Deal & { original: number; price: number; available: boolean };
@@ -15,10 +19,19 @@ type Lookup = { phone: string; customer: Customer | null; transactions: Transact
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export default function Billing() {
+  return <NeedsBranch what="A sale"><Sale /></NeedsBranch>;
+}
+
+function Sale() {
   const app = useApp();
   const { money } = app;
+  // For the bill preview: this branch's own address and phone.
+  const branches = useLoad(() => api<Branch[]>('branches'), []);
+  const here = branches.data?.find((b) => b.id === app.branch);
   const catalog = useLoad(() => Promise.all([api<Service[]>('services'), api<DealView[]>('deals')]), []);
-  const people = useLoad(async () => (await api<{ staff: { id: string; name: string }[] }>('staff/options')).staff, []);
+  // Choosing someone else needs its own permission; without it the sale is served by the person billing.
+  const mayChoose = app.can('transactions.served_by');
+  const people = useLoad(async () => (mayChoose ? (await api<{ staff: { id: string; name: string }[] }>('staff/options')).staff : []), [mayChoose]);
   // Who did the service: the person billing, unless someone else is picked. '' means the signed-in user.
   const ownStaffId = app.user?.staffId ?? '';
   const [servedBy, setServedBy] = useState(ownStaffId);
@@ -36,6 +49,7 @@ export default function Billing() {
   const [reference, setReference] = useState('');
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteError, setQuoteError] = useState('');
+  const [useReward, setUseReward] = useState(false);
   const [requestKey, setRequestKey] = useState(newKey);
   const [done, setDone] = useState<Transaction | null>(null);
   const { busy, run } = useAction();
@@ -43,6 +57,12 @@ export default function Billing() {
   const methods = app.settings.paymentMethods.filter((m) => m.active);
   const chosenMethod = method || methods[0]?.code || '';
   const customer = found?.customer ?? null;
+  const program = app.settings.loyalty;
+  const loyaltyOn = isLoyaltyOn(program);
+  const rewardReady = !!customer && canRedeem(program, customer.stamps);
+  const redeemLoyalty = useReward && rewardReady;
+  // A reward is offered per customer; another customer starts without it.
+  useEffect(() => { setUseReward(false); }, [customer?.id]);
 
   const manualDiscount = useMemo(() => {
     if (!manualOn || !manual.value) return null;
@@ -63,6 +83,7 @@ export default function Billing() {
           body: {
             customerId: customer?.id ?? null, items: cart,
             manualDiscount: manualDiscount && { ...manualDiscount, reason: manualDiscount.reason || 'pending' },
+            redeemLoyalty,
           },
         });
         if (!stale) setQuote(result);
@@ -71,10 +92,10 @@ export default function Billing() {
       }
     }, 250);
     return () => { stale = true; clearTimeout(timer); };
-  }, [cart, customer?.id, manualDiscount?.type, manualDiscount?.value]);
+  }, [cart, customer?.id, manualDiscount?.type, manualDiscount?.value, redeemLoyalty]);
 
   // A changed bill is a new request; retrying the same bill reuses the key so it cannot be charged twice.
-  useEffect(() => { setRequestKey(newKey()); }, [cart, customer?.id, manualDiscount, chosenMethod, servedBy]);
+  useEffect(() => { setRequestKey(newKey()); }, [cart, customer?.id, manualDiscount, chosenMethod, servedBy, redeemLoyalty]);
 
   const lookup = () => run(async () => {
     setFound(await api<Lookup>('customers/lookup', { query: { phone } }));
@@ -96,7 +117,7 @@ export default function Billing() {
   const reset = () => {
     setPhone(''); setFound(null); setName(''); setCart([]); setManualOn(false);
     setManual({ type: 'fixed', value: '', reason: '' }); setReceived(''); setReference(''); setDone(null); setRequestKey(newKey());
-    setServedBy(ownStaffId);
+    setServedBy(ownStaffId); setUseReward(false);
   };
 
   const receivedMillis = received ? toMillis(received) : quote?.total ?? 0;
@@ -107,8 +128,8 @@ export default function Billing() {
       body: {
         customerId: customer!.id, items: cart, manualDiscount, paymentMethod: chosenMethod,
         amountReceived: chosenMethod === 'cash' ? receivedMillis : quote!.total,
-        reference, idempotencyKey: requestKey, expectedTotal: quote!.total,
-        servedByStaffId: servedBy || null,
+        reference, idempotencyKey: requestKey, expectedTotal: quote!.total, redeemLoyalty,
+        ...(mayChoose ? { servedByStaffId: servedBy || null } : {}),
       },
     });
     setDone(tx);
@@ -120,8 +141,18 @@ export default function Billing() {
       <div className="panel mx-auto mt-6 max-w-md p-6 text-center">
         <h1>{money(done.total)} received</h1>
         <p className="mt-1 text-muted">{done.receiptNo} for {done.customerName}{done.change > 0 && `. Give ${money(done.change)} change.`}</p>
-        <div className="mt-5 flex justify-center gap-2">
-          {app.can('receipts.print') && <Link className="btn btn-primary" href={`/receipt/${done.id}`}>Print receipt</Link>}
+        {done.loyalty && (done.loyalty.earned || done.loyalty.used > 0) && (
+          <div className="mt-3 flex flex-col items-center gap-1">
+            <StampCard stamps={done.loyalty.stamps} required={done.loyalty.required} size="sm" />
+            <span className="hint">
+              {done.loyalty.used > 0 ? `Free ${done.loyaltyRewardName} given. The card starts again.` : `Stamp added: ${done.loyalty.stamps} of ${done.loyalty.required}.`}
+              {done.loyalty.stamps >= done.loyalty.required && ' Next visit is a free reward.'}
+            </span>
+          </div>
+        )}
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          {app.can('receipts.print') && <WhatsAppButton tx={done} onSent={(sentCount) => setDone({ ...done, sentCount })} />}
+          {app.can('receipts.print') && <Link className="btn" href={`/receipt/${done.id}`}>Print</Link>}
           <button className="btn" onClick={reset}>New sale</button>
         </div>
       </div>
@@ -161,6 +192,24 @@ export default function Billing() {
                 {customer.totalVisits} visits, {money(customer.totalSpent)} spent
                 {customer.lastVisitAt && `, last visit ${app.date(customer.lastVisitAt)}`}
               </div>
+              {loyaltyOn && (
+                <div className={`mt-2 rounded-md p-2 ${rewardReady ? 'border border-petrol bg-mint' : 'bg-porcelain'}`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="label !mb-0">Stamps</span>
+                    <StampCard stamps={customer.stamps} required={program.stampsRequired} size="sm" />
+                  </div>
+                  {rewardReady && (
+                    <label className="mt-2 flex items-center gap-2 font-semibold">
+                      <input type="checkbox" checked={useReward} onChange={(e) => {
+                        setUseReward(e.target.checked);
+                        const reward = program.rewardServiceId!;
+                        if (e.target.checked && !cart.some((i) => i.type === 'service' && i.id === reward)) add('service', reward);
+                      }} />
+                      Give a free {services.find((x) => x.id === program.rewardServiceId)?.name ?? 'reward'} now (uses {program.stampsRequired} stamps)
+                    </label>
+                  )}
+                </div>
+              )}
               {found!.transactions.length > 0 && (
                 <details className="mt-2">
                   <summary className="cursor-pointer font-semibold text-petrol">Previous visits</summary>
@@ -216,7 +265,7 @@ export default function Billing() {
       <aside className="xl:sticky xl:top-4" aria-label="Current bill">
         <div className="receipt-paper mx-auto max-w-sm">
           <div className="receipt rounded-t-md p-4">
-            <ReceiptHeader settings={app.settings} />
+            <ReceiptHeader settings={app.settings} branch={here} />
             <div className="my-2 border-t border-dashed border-[#999]" />
             <div>{app.dateTime(new Date().toISOString())}</div>
             <div>Customer: {customer ? `${customer.name} (registered)` : 'not selected'}</div>
@@ -267,11 +316,18 @@ export default function Billing() {
 
             <div>
               <label className="label" htmlFor="served-by">Served by</label>
-              <select id="served-by" className="input" value={servedBy} onChange={(e) => setServedBy(e.target.value)}>
-                {/* Someone without a staff profile (such as the administrator) is listed by name. */}
-                {!ownStaffId && <option value="">{app.user!.name} (me)</option>}
-                {staffOptions.map((s) => <option key={s.id} value={s.id}>{s.name}{s.id === ownStaffId ? ' (me)' : ''}</option>)}
-              </select>
+              {mayChoose ? (
+                <select id="served-by" className="input" value={servedBy} onChange={(e) => setServedBy(e.target.value)}>
+                  {/* Someone without a staff profile (such as the administrator) is listed by name. */}
+                  {!ownStaffId && <option value="">{app.user!.name} (me)</option>}
+                  {staffOptions.map((s) => <option key={s.id} value={s.id}>{s.name}{s.id === ownStaffId ? ' (me)' : ''}</option>)}
+                </select>
+              ) : (
+                <>
+                  <input id="served-by" className="input" value={`${app.user!.name} (me)`} disabled />
+                  <div className="hint mt-1">You do not have permission to choose someone else.</div>
+                </>
+              )}
               {people.error && <div className="hint mt-1 text-danger">{people.error}</div>}
             </div>
 

@@ -3,8 +3,9 @@ import { Bell, LogOut, Menu, UserRound } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { api } from '@/lib/api';
+import { api, setApiBranch } from '@/lib/api';
 import { useApp } from '@/lib/app';
+import { BranchPicker } from '@/lib/branch';
 import { NAV } from '@/lib/nav';
 
 export default function Shell({ children }: { children: React.ReactNode }) {
@@ -43,7 +44,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
       <div className="min-w-0">
         <header className="no-print flex items-center justify-between gap-3 border-b border-line bg-white px-4 py-2">
-          <button className="btn btn-sm lg:invisible" aria-label="Open menu" onClick={() => setMenu(true)}><Menu size={18} /></button>
+          <div className="flex items-center gap-3">
+            <button className="btn btn-sm lg:hidden" aria-label="Open menu" onClick={() => setMenu(true)}><Menu size={18} /></button>
+            <BranchPicker />
+          </div>
           <div className="relative flex items-center gap-2">
             <button className="btn btn-sm relative" aria-label={`Notifications, ${app.notifications.unread} unread`} aria-expanded={bell}
               onClick={() => { setBell(!bell); if (!bell && app.notifications.unread) void app.markRead(); }}>
@@ -53,6 +57,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             <Link href="/account" className="btn btn-sm"><UserRound size={16} /> <span className="max-sm:sr-only">{app.user.name}</span></Link>
             <button className="btn btn-sm" aria-label="Sign out" onClick={async () => {
               await api('auth/logout', { method: 'POST' }).catch(() => {});
+              setApiBranch(null);
               app.setUser(null);
               router.replace('/login');
             }}><LogOut size={16} /></button>
@@ -71,7 +76,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <main className="p-4 lg:p-6 print:p-0">
-          {blocked ? <div className="panel p-6">You do not have access to this page. Ask the administrator if you need it.</div> : children}
+          {/* Changing branch reloads the page's data. */}
+          {blocked ? <div className="panel p-6">You do not have access to this page. Ask the administrator if you need it.</div> : <div key={app.branch}>{children}</div>}
         </main>
       </div>
     </div>

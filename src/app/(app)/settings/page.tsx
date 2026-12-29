@@ -26,7 +26,9 @@ const SECTIONS: { title: string; fields: FieldDef[] }[] = [
     { key: 'receiptWidth', label: 'Default paper width', type: 'select', required: true, options: [['80', '80 mm'], ['58', '58 mm']] },
     { key: 'receiptFooter', label: 'Footer message' },
     { key: 'receiptShowPhone', label: 'Print customer number', type: 'checkbox' },
-    { key: 'receiptShowStaff', label: 'Print staff name', type: 'checkbox' },
+    { key: 'receiptShowStaff', label: 'Show staff name (printed and WhatsApp receipts)', type: 'checkbox' },
+    { key: 'whatsappMessage', label: 'WhatsApp message sent with the receipt picture', type: 'textarea',
+      hint: '{customer}, {salon}, {receipt} and {total} are filled in. For example: Assalam o Alaikum {customer}, thank you for visiting {salon}.' },
   ] },
   { title: 'Working hours and attendance', fields: [
     { key: 'workStart', label: 'Opening time', type: 'time', required: true }, { key: 'workEnd', label: 'Closing time', type: 'time', required: true },
@@ -50,7 +52,7 @@ export default function SettingsPage() {
   const set = (key: string, value: unknown) => setValues((v) => ({ ...v, [key]: value }));
 
   const save = () => run(async () => {
-    const { taxRatePercent, ...rest } = values;
+    const { taxRatePercent, loyalty: _loyalty, ...rest } = values; // the stamp card is saved on its own page
     const body: Settings = {
       ...(rest as Settings),
       precision: Number(values.precision), receiptWidth: Number(values.receiptWidth) as 58 | 80,

@@ -36,6 +36,24 @@ export type DiscountRule = {
 export type Customer = {
   id: string; name: string; phone: string; status: 'active' | 'inactive' | 'blocked';
   totalVisits: number; totalSpent: number; lastVisitAt: string | null; createdAt: string; notes: string;
+  /** Loyalty stamps collected and not yet used. */
+  stamps: number;
+};
+
+/** The salon's stamp card: collect stamps on visits, then one reward service is free. */
+export type LoyaltyProgram = {
+  enabled: boolean;
+  /** Stamps needed for the reward, e.g. 9: the 10th visit is free. */
+  stampsRequired: number;
+  /** The service given free. */
+  rewardServiceId: string | null;
+  /** A bill earns one stamp when it includes any of these services (in a deal too). Empty: any service. */
+  qualifyingServiceIds: string[];
+};
+
+export type StampEntry = {
+  id: string; change: number; kind: 'earn' | 'redeem' | 'reverse' | 'adjust'; reason: string;
+  receiptNo: string | null; byName: string; createdAt: string;
 };
 
 export type CartItem = { type: 'service' | 'deal'; id: string; quantity: number };
@@ -44,13 +62,18 @@ export type ManualDiscount = { type: 'fixed' | 'percent'; value: number; reason:
 
 export type QuoteLine = {
   type: 'service' | 'deal'; refId: string; name: string; quantity: number;
-  unitPrice: number; original: number; dealDiscount: number; net: number;
+  unitPrice: number; original: number; dealDiscount: number;
+  /** The free reward service, when the customer used their stamps. */
+  loyaltyDiscount: number;
+  net: number;
   components: { serviceId: string; name: string; quantity: number; unitPrice: number }[];
 };
 
 export type Quote = {
   lines: QuoteLine[];
-  subtotal: number; dealDiscount: number; customerDiscount: number; manualDiscount: number;
+  subtotal: number; dealDiscount: number; loyaltyDiscount: number; customerDiscount: number; manualDiscount: number;
+  /** The service given free with stamps, if any. */
+  loyaltyRewardName: string | null;
   customerRuleId: string | null; customerRuleName: string | null;
   discountOrder: 'after_deal' | 'before_deal';
   tax: number; taxRate: number; taxInclusive: boolean; total: number;
@@ -62,6 +85,8 @@ export type Refund = { id: string; amount: number; reason: string; byName: strin
 
 export type Transaction = Quote & {
   id: string; number: string; receiptNo: string; createdAt: string;
+  /** Where the sale was made; the receipt shows this branch's address and phone. */
+  branchId: string; branchName: string; branchAddress: string; branchPhone: string;
   customerId: string; customerName: string; customerPhone: string;
   /** Who created the sale (the signed-in user). */
   staffUserId: string; staffName: string;
@@ -71,6 +96,10 @@ export type Transaction = Quote & {
   amountReceived: number; change: number; reference: string;
   status: TransactionStatus; refunded: number; refunds: Refund[];
   manualReason: string; cancelReason: string; printCount: number;
+  /** Times the receipt was sent to the customer on WhatsApp. */
+  sentCount: number;
+  /** The customer's stamp card right after this bill; null when the salon had no stamp card then. */
+  loyalty: { stamps: number; required: number; earned: boolean; used: number } | null;
 };
 
 /** One working day of a staff member's week. An end at or before the start runs past midnight. */
@@ -86,6 +115,8 @@ export type Staff = {
   status: 'active' | 'inactive' | 'suspended' | 'terminated';
   /** Their own working days and hours; null follows the salon's working days and hours. */
   schedule: StaffDay[] | null;
+  /** The branches they work at. */
+  branchIds: string[];
   hasCnicFront: boolean; hasCnicBack: boolean;
   userId: string | null; portalEnabled: boolean;
   roleIds: string[]; grants: string[]; denies: string[];
@@ -97,6 +128,8 @@ export type Role = { id: string; name: string; description: string; permissions:
 export type AttendanceRecord = {
   id: string; staffId: string; staffName: string; date: string; // salon-local YYYY-MM-DD
   checkIn: string; checkOut: string | null;
+  /** Where they checked in; null for records from before branches. */
+  branchId: string | null; branchName: string | null;
   source: 'biometric' | 'manual' | 'self';
   outSource: 'biometric' | 'manual' | 'self' | null;
   remarks: string; reason: string; createdByName: string;
@@ -104,15 +137,61 @@ export type AttendanceRecord = {
 
 export type Expense = {
   id: string; date: string; category: string; description: string; amount: number;
+  /** Paid with cash from the counter drawer, so the day-end cash count expects that much less. */
+  paidFromDrawer: boolean;
+  branchId: string; branchName: string;
   voided: boolean; createdByName: string;
 };
 
+/** Money in and out of the cash drawer since it was last closed. All amounts in millis. */
+export type CashFigures = {
+  openingFloat: number;
+  cashSales: number; cashRefunds: number; cashCancelled: number; cashExpenses: number;
+  expected: number;
+  /** Takings by other payment methods (card, bank transfer…), after refunds and cancellations. Not in the drawer. */
+  otherMethods: { method: string; name: string; amount: number }[];
+  salesCount: number;
+};
+
+/** The drawer as it stands now, before closing. */
+export type CashDrawer = {
+  branchId: string; branchName: string;
+  /** The closing this period follows; null before the first closing ever. Sent back when closing. */
+  previousId: string | null;
+  /** Start of the period: the last closing, or the start of today before the first one. */
+  from: string;
+  /** True before the first closing: the cash in the drawer at the start must be entered once. */
+  needsOpeningFloat: boolean;
+  /** Missing for people who may close the drawer but not see what it should hold (a blind count). */
+  figures?: CashFigures;
+};
+
+export type CashClosing = CashFigures & {
+  id: string; from: string; closedAt: string; branchId: string; branchName: string;
+  counted: number; difference: number; takenOut: number; kept: number;
+  /** Notes and coins counted, value in millis → how many. */
+  denominations: Record<string, number>;
+  note: string; closedByName: string;
+  voided: boolean; voidReason: string; voidedByName: string;
+  /** How many times a super admin corrected the count. */
+  editCount: number;
+  /** The corrections, oldest first; only when one closing is opened. */
+  edits?: CashClosingEdit[];
+};
+
+type CashCounts = { counted: number; difference: number; takenOut: number; kept: number; note: string };
+export type CashClosingEdit = { at: string; byName: string; reason: string; before: CashCounts; after: CashCounts };
+
 export type Product = {
-  id: string; name: string; category: string; unit: string; stock: number; lowStockAt: number; active: boolean;
+  id: string; name: string; category: string; unit: string; lowStockAt: number; active: boolean;
+  /** In the branches being looked at (the chosen one, or all together). */
+  stock: number;
+  byBranch: { branchId: string; branchName: string; stock: number }[];
 };
 
 export type Device = {
   id: string; name: string; type: 'generic' | 'zkteco' | 'simulator'; serialNumber: string;
+  branchId: string; branchName: string;
   active: boolean; lastSeenAt: string | null; online: boolean; mappingCount: number;
 };
 
@@ -128,7 +207,18 @@ export type AuditLog = {
 export type SessionUser = {
   id: string; name: string; email: string; isSuperAdmin: boolean;
   permissions: string[]; staffId: string | null;
+  /** The branches this person works in (all of them with "branches.all"). */
+  branches: BranchSummary[];
+  allBranches: boolean;
 };
+
+/** One location of the salon. Each has its own sales, cash drawer, expenses, stock, devices and attendance. */
+export type Branch = {
+  id: string; name: string; address: string; phone: string; email: string;
+  workingDays: number[]; workStart: string; workEnd: string; mapUrl: string;
+  active: boolean; position: number;
+};
+export type BranchSummary = Pick<Branch, 'id' | 'name' | 'active'>;
 
 export type PaymentMethod = { code: string; name: string; active: boolean };
 
@@ -138,6 +228,9 @@ export type Settings = {
   taxRate: number; taxInclusive: boolean; taxLabel: string;
   receiptWidth: 58 | 80; receiptFooter: string;
   receiptShowPhone: boolean; receiptShowStaff: boolean;
+  /** Sent with the receipt picture on WhatsApp. {customer}, {salon}, {receipt} and {total} are filled in. */
+  whatsappMessage: string;
+  loyalty: LoyaltyProgram;
   workingDays: number[]; // 0 = Sunday
   workStart: string; workEnd: string;
   graceMinutes: number; earlyGraceMinutes: number;

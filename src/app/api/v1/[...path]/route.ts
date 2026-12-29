@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60; // the notification stream reconnects when this elapses
 
-const FORWARD = ['content-type', 'cookie', 'x-requested-with', 'user-agent', 'accept'];
+const FORWARD = ['content-type', 'cookie', 'x-requested-with', 'user-agent', 'accept', 'x-branch-id'];
 
 async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const base = process.env.API_URL;

@@ -5,6 +5,7 @@ import type { Transaction } from '@/core/types';
 import { api } from './api';
 import { useApp } from './app';
 import { Totals } from './receipt';
+import { WhatsAppButton } from './whatsapp';
 import { Badge, FormModal, Modal, type Column } from './ui';
 
 export function StatusBadge({ status }: { status: Transaction['status'] }) {
@@ -13,14 +14,20 @@ export function StatusBadge({ status }: { status: Transaction['status'] }) {
 }
 
 export function useTransactionColumns(withCustomer = true): Column<Transaction>[] {
-  const { money, dateTime, settings } = useApp();
+  const { money, dateTime, settings, user, currentBranch } = useApp();
+  // Which branch, when looking at more than one.
+  const showBranch = (user?.branches.length ?? 0) > 1 && !currentBranch;
   return [
     { header: 'Receipt', cell: (t) => <><div className="font-bold">{t.receiptNo}</div><div className="hint">{t.number}</div></> },
     { header: 'Date', cell: (t) => dateTime(t.createdAt) },
+    ...(showBranch ? [{ header: 'Branch', cell: (t: Transaction) => t.branchName }] : []),
     ...(withCustomer ? [{ header: 'Customer', cell: (t: Transaction) => <>{t.customerName}<div className="hint">{t.customerPhone}</div></> }] : []),
     { header: 'Services and deals', cell: (t) => t.lines.map((l) => `${l.name}${l.quantity > 1 ? ` x${l.quantity}` : ''}`).join(', ') },
     { header: 'Original', num: true, cell: (t) => money(t.subtotal) },
     { header: 'Deal discount', num: true, cell: (t) => money(t.dealDiscount) },
+    { header: 'Loyalty reward', num: true, cell: (t) => (t.loyaltyDiscount > 0
+      ? <>{money(t.loyaltyDiscount)}<div className="hint">Free {t.loyaltyRewardName ?? 'service'}</div></>
+      : money(0)) },
     { header: 'Customer discount', num: true, cell: (t) => money(t.customerDiscount + t.manualDiscount) },
     { header: 'Final', num: true, cell: (t) => <strong>{money(t.total)}</strong> },
     { header: 'Payment', cell: (t) => settings.paymentMethods.find((m) => m.code === t.paymentMethod)?.name ?? t.paymentMethod },
@@ -40,7 +47,7 @@ export function TransactionModal({ tx: initial, onClose, onChanged }: { tx: Tran
     <Modal title={`${tx.receiptNo} (${tx.number})`} onClose={onClose}>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <StatusBadge status={tx.status} />
-        <span>{app.dateTime(tx.createdAt)}, {tx.customerName} ({tx.customerPhone}), served by {tx.servedByName}{tx.staffName !== tx.servedByName && `, billed by ${tx.staffName}`}</span>
+        <span>{(app.user?.branches.length ?? 0) > 1 && `${tx.branchName}, `}{app.dateTime(tx.createdAt)}, {tx.customerName} ({tx.customerPhone}), served by {tx.servedByName}{tx.staffName !== tx.servedByName && `, billed by ${tx.staffName}`}</span>
       </div>
       {tx.lines.map((l, i) => (
         <div key={i} className="flex justify-between border-b border-line py-1">
@@ -51,13 +58,15 @@ export function TransactionModal({ tx: initial, onClose, onChanged }: { tx: Tran
       <div className="my-3"><Totals bill={tx} /></div>
       {tx.manualReason && <p className="hint">Manual discount reason: {tx.manualReason}</p>}
       {tx.cancelReason && <p className="hint">Cancelled: {tx.cancelReason}</p>}
+      {tx.sentCount > 0 && <p className="hint">Receipt sent on WhatsApp {tx.sentCount} {tx.sentCount === 1 ? 'time' : 'times'}.</p>}
       {tx.refunds.map((r) => (
         <p key={r.id} className="hint">Refunded {app.money(r.amount)} by {r.byName} on {app.dateTime(r.createdAt)}: {r.reason}</p>
       ))}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         {app.can('transactions.refund') && tx.status === 'completed' && <button className="btn btn-danger" onClick={() => setAction('cancel')}>Cancel sale</button>}
         {app.can('transactions.refund') && tx.status !== 'cancelled' && remaining > 0 && <button className="btn btn-danger" onClick={() => setAction('refund')}>Refund</button>}
-        <Link className="btn btn-primary" href={`/receipt/${tx.id}`}>{app.can('receipts.print') ? 'View and print receipt' : 'View receipt'}</Link>
+        <Link className="btn" href={`/receipt/${tx.id}`}>{app.can('receipts.print') ? 'View and print receipt' : 'View receipt'}</Link>
+        {app.can('receipts.print') && <WhatsAppButton tx={tx} onSent={(sentCount) => setTx((t) => ({ ...t, sentCount }))} />}
       </div>
       {action === 'refund' && (
         <FormModal title={`Refund ${tx.receiptNo}`} submitLabel="Refund" done="Refund recorded" onClose={() => setAction(null)} initial={{ amount: remaining }}

@@ -5,6 +5,7 @@ import type { Transaction } from '@/core/types';
 import { api } from '@/lib/api';
 import { useApp } from '@/lib/app';
 import { Receipt } from '@/lib/receipt';
+import { WhatsAppButton } from '@/lib/whatsapp';
 import { Status, useAction, useLoad } from '@/lib/ui';
 
 export default function ReceiptPage() {
@@ -34,6 +35,7 @@ export default function ReceiptPage() {
             setTimeout(() => window.print(), 150);
           })}>Print receipt</button>
         )}
+        {app.can('receipts.print') && tx.data && <WhatsAppButton tx={tx.data} primary={false} onSent={() => void tx.reload()} />}
       </div>
       <Status loading={!tx.data && !tx.error} error={tx.error}>
         {tx.data && <div className="receipt-paper"><Receipt tx={tx.data} width={size} /></div>}

@@ -50,6 +50,9 @@ function StaffList({ roles }: { roles: Role[] }) {
   // Set once a new profile is saved, so retrying after a failed image upload does not add the person twice.
   const savedId = useRef<string | null>(null);
   const { run } = useAction();
+  const myBranches = app.user?.branches ?? [];
+  const many = myBranches.length > 1;
+  const branchName = (id: string) => myBranches.find((b) => b.id === id)?.name;
 
   const open = (s: Editing) => {
     setOverrides({ grants: s.grants ?? [], denies: s.denies ?? [] });
@@ -74,11 +77,14 @@ function StaffList({ roles }: { roles: Role[] }) {
     { key: 'status', label: 'Employment status', type: 'select', required: true, options: [['active', 'Active'], ['inactive', 'Inactive'], ['suspended', 'Suspended'], ['terminated', 'Terminated']] },
     ...(app.can('staff.update') ? [{ key: 'salary', label: `Salary (${app.settings.currency}, optional)`, type: 'money' as const, full: true }] : []),
     { key: 'roleIds', label: 'Roles', type: 'multicheck', options: roles.map((r) => [r.id, r.name]) },
+    ...(many ? [{ key: 'branchIds', label: 'Works at', type: 'multicheck' as const, full: true,
+      options: myBranches.map((b): [string, string] => [b.id, b.active ? b.name : `${b.name} (closed)`]),
+      hint: 'They see the sales, cash, stock and attendance of these branches only, unless they may see every branch.' }] : []),
   ];
 
   return (
     <>
-      {app.can('staff.create') && <div className="mb-3 flex justify-end"><button className="btn btn-primary" onClick={() => open({ status: 'active', joiningDate: app.today(), roleIds: [] })}>Add staff member</button></div>}
+      {app.can('staff.create') && <div className="mb-3 flex justify-end"><button className="btn btn-primary" onClick={() => open({ status: 'active', joiningDate: app.today(), roleIds: [], branchIds: [app.currentBranch?.id ?? myBranches.find((b) => b.active)?.id].filter((x): x is string => !!x) })}>Add staff member</button></div>}
       <div className="panel">
         <Status error={list.error} loading={!list.data && list.loading}>
           <Table rows={list.data ?? []} empty="No staff yet." columns={[
@@ -95,6 +101,7 @@ function StaffList({ roles }: { roles: Role[] }) {
                 {app.can('staff.update') && <div className="hint">{s.hasCnicFront && s.hasCnicBack ? 'Card on file' : s.hasCnicFront || s.hasCnicBack ? 'One side on file' : 'No card image'}</div>}
               </>
             ) },
+            ...(many ? [{ header: 'Branches', cell: (s: Staff) => s.branchIds.map(branchName).filter(Boolean).join(', ') }] : []),
             { header: 'Working days', cell: (s) => <span className={s.schedule ? '' : 'text-muted'}>{describeSchedule(s.schedule)}</span> },
             { header: 'Joined', cell: (s) => s.joiningDate },
             { header: 'Roles', cell: (s) => s.roleIds.map((id) => roles.find((r) => r.id === id)?.name).join(', ') },

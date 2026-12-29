@@ -4,6 +4,10 @@ export class ApiError extends Error {
 
 type Options = { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; query?: Record<string, unknown>; body?: unknown };
 
+/** The branch chosen at the top of the screen ('all' for every branch). Sent with every call. */
+let branch: string | null = null;
+export const setApiBranch = (id: string | null) => { branch = id; };
+
 let refreshing: Promise<boolean> | null = null;
 function refresh(): Promise<boolean> {
   refreshing ??= fetch('/api/v1/auth/refresh', { method: 'POST', headers: { 'x-requested-with': 'salon' } })
@@ -19,7 +23,10 @@ export async function api<T>(path: string, { method = 'GET', query = {}, body }:
   const qs = new URLSearchParams(clean).toString();
   const send = () => fetch(`/api/v1/${path}${qs ? `?${qs}` : ''}`, {
     method,
-    headers: { 'x-requested-with': 'salon', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    headers: {
+      'x-requested-with': 'salon', ...(branch ? { 'x-branch-id': branch } : {}),
+      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+    },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   let res = await send();

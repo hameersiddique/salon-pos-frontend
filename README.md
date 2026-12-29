@@ -29,6 +29,25 @@ what their permissions allow.
 - **Dashboard and reports**: revenue, discounts, services, deals, payment methods, customers, staff and
   attendance, filtered by date, staff (served by or created by), service, deal, method and status. Export
   to Excel, CSV and PDF.
+- **Multiple branches**: add branches (name, address, phone, hours, map link) under Branches. Customers, loyalty
+  stamps, services, deals, prices and discounts are shared; sales, the cash drawer and its day-end count, expenses,
+  stock, fingerprint devices and attendance are kept per branch. Staff are assigned to one or more branches and see
+  only those; "Work in and see every branch" (and the super admin) see them all, with an "All branches" view for totals. The
+  branch is chosen at the top of the screen; receipts show that branch's address and phone. Reports follow the
+  chosen branch, and "Revenue by branch" compares them. A closed branch keeps its history but takes no new sales.
+- **Loyalty stamps**: one stamp per visit (all services, or only the ones chosen); with a full card one chosen
+  service is free, shown as its own "Loyalty reward" line. Stamps are kept with the phone number, shown on printed and
+  WhatsApp receipts and on the salon website. Cancelling a sale gives back or takes back its stamps; every change is
+  kept, and stamps can be added by hand (e.g. from a paper card) with a reason.
+- **Receipts on WhatsApp**: the receipt is made as a picture and sent with the free WhatsApp, no business account.
+  On a computer the portal copies the picture and opens the customer's chat (WhatsApp app or web.whatsapp.com, signed
+  in with the salon's number) to paste and send; on a phone or tablet it shares the picture to WhatsApp. The message
+  is set in Settings, and each send is kept with the receipt. Printing still works for a thermal printer.
+- **Day-end cash closing**: count the drawer (notes and coins), see what it should hold since the last closing
+  (starting cash + cash sales − cash refunds and cancellations − expenses paid from the drawer), and keep the shortage
+  or overage on record. Reception can count without seeing the expected amount; managers see every closing and are
+  notified of differences. Only the latest closing can be voided and counted again; a super admin can correct the
+  amount counted, with a reason, and every correction is kept with the old and new amounts.
 - **Also**: expenses and net profit, inventory with low-stock alerts, live notifications, a protected
   audit log, and settings for everything above.
 

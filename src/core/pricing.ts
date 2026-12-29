@@ -67,8 +67,10 @@ export function bestRule(
 export function buildQuote(input: {
   items: CartItem[]; services: Service[]; deals: Deal[]; rules: DiscountRule[];
   customer: Customer | null; manual: ManualDiscount; settings: Settings; today: string;
+  /** The reward service to give free with loyalty stamps; checked by the caller. */
+  redeem?: string | null;
 }): Quote {
-  const { items, services, deals, rules, customer, manual, settings, today } = input;
+  const { items, services, deals, rules, customer, manual, settings, today, redeem } = input;
   const precision = settings.precision;
 
   const lines: (QuoteLine & { percentBp: number })[] = items.map((item) => {
@@ -82,7 +84,7 @@ export function buildQuote(input: {
       const original = service.price * quantity;
       return {
         type: 'service', refId: service.id, name: service.name, quantity, unitPrice: service.price,
-        original, dealDiscount: 0, net: original, percentBp: 0,
+        original, dealDiscount: 0, loyaltyDiscount: 0, net: original, percentBp: 0,
         components: [{ serviceId: service.id, name: service.name, quantity, unitPrice: service.price }],
       };
     }
@@ -96,7 +98,7 @@ export function buildQuote(input: {
       deal.discountType === 'percent' && price === unit - percentOf(unit, deal.discountValue, precision);
     return {
       type: 'deal', refId: deal.id, name: deal.name, quantity, unitPrice: unit,
-      original: unit * quantity, dealDiscount: (unit - price) * quantity, net: price * quantity,
+      original: unit * quantity, dealDiscount: (unit - price) * quantity, loyaltyDiscount: 0, net: price * quantity,
       percentBp: usesPercent ? deal.discountValue : 0,
       components: deal.items.map((i) => {
         const s = services.find((x) => x.id === i.serviceId)!;
@@ -105,17 +107,31 @@ export function buildQuote(input: {
     };
   });
 
+  // Loyalty reward: one unit of the reward service, taken as its own service line, is free.
+  let loyaltyRewardName: string | null = null;
+  if (redeem) {
+    const line = lines.find((l) => l.type === 'service' && l.refId === redeem);
+    if (!line) {
+      const name = services.find((s) => s.id === redeem)?.name ?? 'the reward service';
+      throw new RuleError(`Add ${name} to the bill on its own (not in a deal) to give it free.`);
+    }
+    line.loyaltyDiscount = line.unitPrice;
+    line.net -= line.unitPrice;
+    loyaltyRewardName = line.name;
+  }
+  const loyaltyDiscount = lines.reduce((a, l) => a + l.loyaltyDiscount, 0);
+
   const subtotal = lines.reduce((a, l) => a + l.original, 0);
   const order = settings.customerDiscountOrder;
   let dealDiscount = lines.reduce((a, l) => a + l.dealDiscount, 0);
-  const base = order === 'before_deal' ? subtotal : subtotal - dealDiscount;
+  const base = (order === 'before_deal' ? subtotal : subtotal - dealDiscount) - loyaltyDiscount;
   const chosen = customer && customer.status === 'active'
     ? bestRule(rules, customer, base, today, precision) : null;
   const customerDiscount = chosen?.amount ?? 0;
 
   if (order === 'before_deal' && customerDiscount > 0) {
     // Percentage deals are worked out on what is left after the customer discount.
-    const shares = allocate(customerDiscount, lines.map((l) => l.original));
+    const shares = allocate(customerDiscount, lines.map((l) => l.original - l.loyaltyDiscount));
     lines.forEach((l, i) => {
       if (!l.percentBp) return;
       l.dealDiscount = percentOf(l.original - shares[i], l.percentBp, precision);
@@ -124,7 +140,7 @@ export function buildQuote(input: {
     dealDiscount = lines.reduce((a, l) => a + l.dealDiscount, 0);
   }
 
-  const afterRules = Math.max(0, subtotal - dealDiscount - customerDiscount);
+  const afterRules = Math.max(0, subtotal - dealDiscount - loyaltyDiscount - customerDiscount);
   let manualDiscount = 0;
   if (manual && manual.value > 0) {
     if (manual.type === 'percent' && manual.value > 10000) throw new RuleError('A discount cannot exceed 100%.');
@@ -140,8 +156,8 @@ export function buildQuote(input: {
 
   return {
     lines: lines.map(({ percentBp, ...line }) => line),
-    subtotal, dealDiscount,
-    customerDiscount: Math.min(customerDiscount, subtotal - dealDiscount),
+    subtotal, dealDiscount, loyaltyDiscount, loyaltyRewardName,
+    customerDiscount: Math.min(customerDiscount, subtotal - dealDiscount - loyaltyDiscount),
     manualDiscount,
     customerRuleId: chosen?.rule.id ?? null,
     customerRuleName: chosen?.rule.name ?? null,

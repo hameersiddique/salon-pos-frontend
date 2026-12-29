@@ -4,9 +4,20 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { DEFAULT_SETTINGS } from '@/core/defaults';
 import { formatMoney } from '@/core/money';
 import { can as allowed } from '@/core/permissions';
-import type { Notification, SessionUser, Settings } from '@/core/types';
+import type { BranchSummary, Notification, SessionUser, Settings } from '@/core/types';
 import { dayKey, zonedParts } from '@/core/util';
-import { api } from './api';
+import { api, setApiBranch } from './api';
+
+/** Remembered per person, so someone signing in after a colleague does not inherit the colleague's branch. */
+const branchKey = (userId: string) => `salon.branch.${userId}`;
+
+/** The branch to work in: the last one chosen if it is still theirs, otherwise their first open branch. */
+function startingBranch(user: SessionUser): string {
+  const saved = typeof window === 'undefined' ? null : window.localStorage.getItem(branchKey(user.id));
+  if (saved === 'all' && user.branches.length > 1) return 'all';
+  if (saved && user.branches.some((b) => b.id === saved)) return saved;
+  return (user.branches.find((b) => b.active) ?? user.branches[0])?.id ?? 'all';
+}
 
 type Toast = { id: number; title: string; body?: string; tone: 'ok' | 'error' | 'info' };
 
@@ -21,6 +32,10 @@ type App = {
   toast: (title: string, tone?: Toast['tone'], body?: string) => void;
   notifications: { items: Notification[]; unread: number }; refreshNotifications: () => Promise<void>;
   markRead: () => Promise<void>;
+  /** The chosen branch id, or 'all' (only offered to people with more than one branch). */
+  branch: string; setBranch: (id: string) => void;
+  /** The chosen branch, or null when looking at all of them. */
+  currentBranch: BranchSummary | null;
 };
 
 const Context = createContext<App>(null as unknown as App);
@@ -32,6 +47,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [notifications, setNotifications] = useState<App['notifications']>({ items: [], unread: 0 });
+  const [branch, setBranchState] = useState('all');
   const seen = useRef<Set<string> | null>(null);
   const tray = useRef<HTMLDivElement>(null);
 
@@ -55,11 +71,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const loadSession = useCallback(async () => {
     try {
+      // Ask without a branch: the one chosen before may belong to whoever was signed in last.
+      setApiBranch(null);
       const { user } = await api<{ user: SessionUser }>('auth/me');
+      const start = startingBranch(user);
+      setApiBranch(start);
+      setBranchState(start);
       await reloadSettings();
       setUser(user);
       return user;
     } catch {
+      setApiBranch(null);
       setUser(null);
       return null;
     } finally {
@@ -82,6 +104,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch { /* offline or signed out: the next poll retries */ }
   }, [toast]);
 
+  const setBranch = useCallback((id: string) => {
+    setApiBranch(id);
+    if (user) window.localStorage.setItem(branchKey(user.id), id);
+    setBranchState(id);
+  }, [user]);
+
   const userId = user?.id;
   useEffect(() => {
     if (!userId) { seen.current = null; return; }
@@ -102,7 +130,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
     connect();
     return () => { stopped = true; clearInterval(poll); clearTimeout(retry); stream?.close(); };
-  }, [userId, refreshNotifications]);
+  }, [userId, branch, refreshNotifications]);
 
   const tz = settings.timezone;
   const value: App = {
@@ -114,6 +142,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     time: (iso) => zonedParts(iso, tz).time,
     today: () => dayKey(new Date(), tz),
     markRead: async () => { await api('notifications/read', { method: 'POST' }); await refreshNotifications(); },
+    branch, setBranch, currentBranch: user?.branches.find((b) => b.id === branch) ?? null,
   };
 
   return (

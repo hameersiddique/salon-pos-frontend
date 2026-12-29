@@ -119,7 +119,8 @@ export default function Dashboard() {
                   ))}
                 </dl>
                 <dl className="grid grid-cols-2 gap-3 bg-white p-4">
-                  {[['Discounts given', money(d.kpis.discountTotal)], ['Deal discounts', money(d.kpis.dealDiscount)], ['Customer discounts', money(d.kpis.customerDiscount)], ['Manual discounts', money(d.kpis.manualDiscount)]].map(([l, v]) => (
+                  {[['Discounts given', money(d.kpis.discountTotal)], ['Deal discounts', money(d.kpis.dealDiscount)], ['Customer discounts', money(d.kpis.customerDiscount)], ['Manual discounts', money(d.kpis.manualDiscount)],
+                    ...(d.kpis.loyaltyDiscount ? [['Free loyalty rewards', money(d.kpis.loyaltyDiscount)]] : [])].map(([l, v]) => (
                     <div key={l}><dt className="hint">{l}</dt><dd className="num-strong text-lg font-extrabold">{v}</dd></div>
                   ))}
                 </dl>

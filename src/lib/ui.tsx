@@ -187,9 +187,12 @@ export function Field({ field: f, value, onChange }: { field: FieldDef; value: a
   const id = `f-${f.key}`;
   if (f.type === 'checkbox') {
     return (
-      <label className="flex items-center gap-2 font-semibold">
-        <input id={id} type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} /> {f.label}
-      </label>
+      <div>
+        <label className="flex items-center gap-2 font-semibold">
+          <input id={id} type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} /> {f.label}
+        </label>
+        {f.hint && <div className="hint mt-1">{f.hint}</div>}
+      </div>
     );
   }
   if (f.type === 'customers') return <CustomerPicker id={id} label={f.label} value={value} onChange={onChange} />;

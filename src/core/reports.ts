@@ -15,6 +15,7 @@ export const REPORTS: { group: string; items: [string, string][] }[] = [
     ['revenue_monthly', 'Monthly revenue'], ['revenue_yearly', 'Yearly revenue'],
     ['transactions', 'Transactions'], ['payment_methods', 'Payment methods'],
     ['discounts', 'Discounts'], ['refunds', 'Refunds'], ['staff_revenue', 'Revenue by staff (served by)'],
+    ['branches', 'Revenue by branch'],
   ] },
   { group: 'Customers', items: [
     ['customers_all', 'Registered customers'], ['customers_new', 'New customers'],
@@ -74,7 +75,7 @@ export function buildReport(type: string, data: {
         col('revenue', 'Revenue', 'money')],
       group(live, (s) => bucket(s.day, g)).map(([period, list]) => ({
         period, count: list.length,
-        discounts: total(list, (s) => s.dealDiscount + s.customerDiscount + s.manualDiscount),
+        discounts: total(list, (s) => s.dealDiscount + s.loyaltyDiscount + s.customerDiscount + s.manualDiscount),
         refunded: total(list, (s) => s.refunded), revenue: total(list, (s) => s.revenue),
       })));
   }
@@ -83,16 +84,26 @@ export function buildReport(type: string, data: {
     return make(
       [col('number', 'Transaction'), col('receipt', 'Receipt'), col('date', 'Date'), col('customer', 'Customer'),
         col('phone', 'Contact'), col('items', 'Services and deals'), col('original', 'Original', 'money'),
-        col('dealDiscount', 'Deal discount', 'money'), col('customerDiscount', 'Customer discount', 'money'),
+        col('dealDiscount', 'Deal discount', 'money'), col('loyaltyDiscount', 'Loyalty reward', 'money'),
+        col('customerDiscount', 'Customer discount', 'money'),
         col('manualDiscount', 'Manual discount', 'money'), col('total', 'Final', 'money'),
         col('refunded', 'Refunded', 'money'), col('method', 'Payment'), col('servedBy', 'Served by'),
-        col('staff', 'Created by'), col('status', 'Status')],
+        col('staff', 'Created by'), col('branch', 'Branch'), col('status', 'Status')],
       list.map(({ tx }) => ({
         number: tx.number, receipt: tx.receiptNo, date: when(tx.createdAt), customer: tx.customerName,
         phone: tx.customerPhone, items: tx.lines.map((l) => `${l.name} x${l.quantity}`).join(', '),
-        original: tx.subtotal, dealDiscount: tx.dealDiscount, customerDiscount: tx.customerDiscount,
+        original: tx.subtotal, dealDiscount: tx.dealDiscount, loyaltyDiscount: tx.loyaltyDiscount ?? 0, customerDiscount: tx.customerDiscount,
         manualDiscount: tx.manualDiscount, total: tx.total, refunded: tx.refunded, method: settings.paymentMethods.find((m) => m.code === tx.paymentMethod)?.name ?? tx.paymentMethod,
-        servedBy: tx.servedByName, staff: tx.staffName, status: tx.status.replace('_', ' '),
+        servedBy: tx.servedByName, staff: tx.staffName, branch: tx.branchName ?? '', status: tx.status.replace('_', ' '),
+      })));
+  }
+  if (type === 'branches') {
+    return make([col('branch', 'Branch'), col('count', 'Transactions', 'number'), col('customers', 'Customers', 'number'),
+      col('discounts', 'Discounts', 'money'), col('refunded', 'Refunded', 'money'), col('revenue', 'Revenue', 'money')],
+      group(live, (s) => s.tx.branchName ?? '').map(([branch, list]) => ({
+        branch, count: list.length, customers: new Set(list.map((s) => s.tx.customerId)).size,
+        discounts: total(list, (s) => s.dealDiscount + s.loyaltyDiscount + s.customerDiscount + s.manualDiscount),
+        refunded: total(list, (s) => s.refunded), revenue: total(list, (s) => s.revenue),
       })));
   }
   if (type === 'payment_methods') {
@@ -104,10 +115,11 @@ export function buildReport(type: string, data: {
   }
   if (type === 'discounts') {
     return make([col('date', 'Date'), col('receipt', 'Receipt'), col('customer', 'Customer'),
-      col('deal', 'Deal discount', 'money'), col('rule', 'Customer rule'), col('cust', 'Customer discount', 'money'),
+      col('deal', 'Deal discount', 'money'), col('loyalty', 'Loyalty reward', 'money'),
+      col('rule', 'Customer rule'), col('cust', 'Customer discount', 'money'),
       col('manual', 'Manual discount', 'money'), col('reason', 'Manual reason'), col('staff', 'Given by')],
-      live.filter((s) => s.dealDiscount + s.customerDiscount + s.manualDiscount > 0).map((s) => ({
-        date: when(s.tx.createdAt), receipt: s.tx.receiptNo, customer: s.tx.customerName, deal: s.dealDiscount,
+      live.filter((s) => s.dealDiscount + s.loyaltyDiscount + s.customerDiscount + s.manualDiscount > 0).map((s) => ({
+        date: when(s.tx.createdAt), receipt: s.tx.receiptNo, customer: s.tx.customerName, deal: s.dealDiscount, loyalty: s.loyaltyDiscount,
         rule: s.tx.customerRuleName ?? '', cust: s.customerDiscount, manual: s.manualDiscount,
         reason: s.tx.manualReason, staff: s.tx.staffName,
       })));

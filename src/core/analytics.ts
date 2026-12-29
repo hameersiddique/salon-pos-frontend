@@ -22,7 +22,7 @@ export type NetLine = {
 
 /** A transaction with bill-level discounts and refunds spread over its lines, so totals reconcile. */
 export type Sale = {
-  tx: Transaction; day: string; revenue: number; dealDiscount: number; customerDiscount: number;
+  tx: Transaction; day: string; revenue: number; dealDiscount: number; loyaltyDiscount: number; customerDiscount: number;
   manualDiscount: number; tax: number; refunded: number; lines: NetLine[];
 };
 
@@ -65,6 +65,7 @@ export function toSales(transactions: Transaction[], f: Filters, timeZone: strin
     const sum = (list: number[]) => selected.reduce((a, i) => a + list[i], 0);
     let revenue = sum(lineRevenue);
     let dealDiscount = sum(tx.lines.map((l) => l.dealDiscount));
+    let loyaltyDiscount = sum(tx.lines.map((l) => l.loyaltyDiscount ?? 0));
     let customerDiscount = cancelled ? 0 : sum(customer);
     let manualDiscount = cancelled ? 0 : sum(manual);
     let taxAmount = sum(tax);
@@ -77,8 +78,8 @@ export function toSales(transactions: Transaction[], f: Filters, timeZone: strin
         return revenue ? Math.round((value * got) / revenue) : 0;
       };
       const serviceRevenue = share(revenue);
-      [dealDiscount, customerDiscount, manualDiscount, taxAmount] =
-        [share(dealDiscount), share(customerDiscount), share(manualDiscount), share(taxAmount)];
+      [dealDiscount, loyaltyDiscount, customerDiscount, manualDiscount, taxAmount] =
+        [share(dealDiscount), share(loyaltyDiscount), share(customerDiscount), share(manualDiscount), share(taxAmount)];
       lines = lines.map((l) => {
         const components = l.components.filter((c) => c.serviceId === f.serviceId);
         return { ...l, components, revenue: components.reduce((a, c) => a + c.revenue, 0) };
@@ -87,7 +88,7 @@ export function toSales(transactions: Transaction[], f: Filters, timeZone: strin
     }
     return {
       tx, day: dayKey(tx.createdAt, timeZone), revenue,
-      dealDiscount: cancelled ? 0 : dealDiscount,
+      dealDiscount: cancelled ? 0 : dealDiscount, loyaltyDiscount: cancelled ? 0 : loyaltyDiscount,
       customerDiscount, manualDiscount, tax: taxAmount,
       refunded: tx.refunded, lines,
     };
@@ -193,7 +194,8 @@ export function dashboard(input: {
     .reduce((a, e) => a + e.amount, 0);
 
   const discounts = {
-    deal: sum((s) => s.dealDiscount), customer: sum((s) => s.customerDiscount), manual: sum((s) => s.manualDiscount),
+    deal: sum((s) => s.dealDiscount), loyalty: sum((s) => s.loyaltyDiscount),
+    customer: sum((s) => s.customerDiscount), manual: sum((s) => s.manualDiscount),
   };
 
   return {
@@ -201,8 +203,8 @@ export function dashboard(input: {
       revenue, transactions: counted.length,
       totalCustomers: input.customerCount ?? customers.length,
       customersServed: new Set(counted.map((s) => s.tx.customerId)).size,
-      discountTotal: discounts.deal + discounts.customer + discounts.manual,
-      dealDiscount: discounts.deal, customerDiscount: discounts.customer, manualDiscount: discounts.manual,
+      discountTotal: discounts.deal + discounts.loyalty + discounts.customer + discounts.manual,
+      dealDiscount: discounts.deal, loyaltyDiscount: discounts.loyalty, customerDiscount: discounts.customer, manualDiscount: discounts.manual,
       average: counted.length ? Math.round(revenue / counted.length) : 0,
       refunded: sum((s) => s.refunded, sales), tax: sum((s) => s.tax),
       expenses: narrowed ? null : expenseTotal,

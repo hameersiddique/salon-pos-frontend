@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { DaySummary } from '@/core/attendance';
 import type { AttendanceRecord } from '@/core/types';
+import { useManyBranches } from '@/lib/branch';
 import { api } from '@/lib/api';
 import { useApp } from '@/lib/app';
 import { Badge, FilterBar, FormModal, PageHeader, Status, Table, Tabs, useAction, useLoad, useRange, type FieldDef } from '@/lib/ui';
@@ -99,6 +100,7 @@ function Ranged({ path, filters, version, view, onEdit, onChange }: {
   const { preset, ...query } = filters;
   const data = useLoad(() => api<Data>(path, { query }), [path, JSON.stringify(query), version]);
   const { busy, run } = useAction();
+  const many = useManyBranches();
   const d = data.data;
 
   return (
@@ -130,6 +132,7 @@ function Ranged({ path, filters, version, view, onEdit, onChange }: {
             { header: 'Staff', cell: (r) => <strong>{r.staffName}</strong> },
             { header: 'Check-in', cell: (r) => app.time(r.checkIn) },
             { header: 'Check-out', cell: (r) => (r.checkOut ? app.time(r.checkOut) : <Badge tone="warn">Open</Badge>) },
+            ...(many ? [{ header: 'Checked in at', cell: (r: AttendanceRecord) => r.branchName ?? '' }] : []),
             { header: 'Source', cell: (r) => <Badge tone={r.source === 'manual' || r.outSource === 'manual' ? 'warn' : 'plain'}>{r.outSource && r.outSource !== r.source ? `${r.source} / ${r.outSource}` : r.source}</Badge> },
             { header: 'Reason and remarks', cell: (r) => <>{r.reason}{r.remarks && <div className="hint">{r.remarks}</div>}{r.source === 'manual' && <div className="hint">By {r.createdByName}</div>}</> },
             ...(onEdit ? [{ header: '', cell: (r: AttendanceRecord) => <button className="btn btn-sm" onClick={() => onEdit(r)}>Correct</button> }] : []),

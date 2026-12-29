@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { Device } from '@/core/types';
 import { api } from '@/lib/api';
 import { useApp } from '@/lib/app';
+import { useManyBranches } from '@/lib/branch';
 import { Badge, FormModal, Modal, PageHeader, Status, Table, useAction, useLoad } from '@/lib/ui';
 
 type Mapping = { id: string; deviceUserId: string; staffId: string; staffName: string };
@@ -15,6 +16,8 @@ export default function Devices() {
   const [secret, setSecret] = useState('');
   const [linking, setLinking] = useState<Device | null>(null);
   const { run } = useAction();
+  const many = useManyBranches();
+  const branchOptions = (app.user?.branches ?? []).filter((b) => b.active).map((b): [string, string] => [b.id, b.name]);
 
   return (
     <>
@@ -28,6 +31,7 @@ export default function Devices() {
         <Status error={list.error} loading={!list.data && list.loading}>
           <Table rows={list.data ?? []} empty="No device added yet." columns={[
             { header: 'Device', cell: (d) => <><strong>{d.name}</strong><div className="hint">{d.serialNumber}</div></> },
+            ...(many ? [{ header: 'Branch', cell: (d: Device) => d.branchName }] : []),
             { header: 'Type', cell: (d) => ({ generic: 'Bridge or webhook', zkteco: 'ZKTeco push', simulator: 'Simulator' })[d.type] },
             { header: 'Connection', cell: (d) => <Badge tone={d.online ? 'ok' : 'warn'}>{!d.active ? 'Disabled' : d.online ? 'Online' : 'Not reporting'}</Badge> },
             { header: 'Last seen', cell: (d) => (d.lastSeenAt ? app.dateTime(d.lastSeenAt) : 'Never') },
@@ -48,9 +52,11 @@ export default function Devices() {
         </Status>
       </div>
       {adding && (
-        <FormModal title="Add device" done="Device added" onClose={() => setAdding(false)} initial={{ type: 'generic' }}
+        <FormModal title="Add device" done="Device added" onClose={() => setAdding(false)}
+          initial={{ type: 'generic', branchId: app.currentBranch?.active ? app.currentBranch.id : branchOptions[0]?.[0] }}
           fields={[
             { key: 'name', label: 'Name', required: true, full: true },
+            ...(many ? [{ key: 'branchId', label: 'Branch it is fitted in', type: 'select' as const, required: true, full: true, options: branchOptions }] : []),
             { key: 'type', label: 'Connection type', type: 'select', required: true, full: true, options: [['generic', 'Bridge or webhook (sends events with a key)'], ['zkteco', 'ZKTeco push (ADMS)'], ['simulator', 'Simulator for testing']] },
             { key: 'serialNumber', label: 'Serial number', required: true, full: true },
           ]}

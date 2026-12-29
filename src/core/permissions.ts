@@ -4,13 +4,14 @@ export const PERMISSION_GROUPS: { module: string; items: [string, string][] }[] 
   { module: 'Dashboard', items: [['dashboard.view', 'View financial dashboard']] },
   { module: 'Billing', items: [
     ['transactions.create', 'Create transactions'],
+    ['transactions.served_by', 'Choose who served a sale (otherwise it is the person billing)'],
     ['discounts.apply', 'Apply eligible customer discounts'],
     ['discounts.override', 'Give manual discounts'],
   ] },
   { module: 'Transactions', items: [
     ['transactions.view', 'View transactions'],
     ['transactions.export', 'Export transactions'],
-    ['receipts.print', 'Print receipts'],
+    ['receipts.print', 'Print receipts and send them on WhatsApp'],
     ['transactions.refund', 'Approve refunds and cancellations'],
   ] },
   { module: 'Customers', items: [
@@ -24,6 +25,8 @@ export const PERMISSION_GROUPS: { module: string; items: [string, string][] }[] 
     ['catalog.update', 'Edit services and deals'],
     ['catalog.delete', 'Delete services and deals'],
     ['discounts.manage', 'Manage customer discount rules'],
+    ['loyalty.manage', 'Set up the loyalty stamp card'],
+    ['loyalty.adjust', 'Add or remove a customer\'s stamps by hand'],
   ] },
   { module: 'Staff', items: [
     ['staff.view', 'View staff'],
@@ -43,6 +46,11 @@ export const PERMISSION_GROUPS: { module: string; items: [string, string][] }[] 
     ['reports.view', 'View reports'],
     ['reports.export', 'Export reports'],
   ] },
+  { module: 'Cash drawer', items: [
+    ['cash.close', 'Count and close the cash drawer'],
+    ['cash.view', 'See expected cash, closings and shortages'],
+    ['cash.void', 'Void the latest cash closing so it can be counted again'],
+  ] },
   { module: 'Expenses and inventory', items: [
     ['expenses.view', 'View expenses'],
     ['expenses.manage', 'Record expenses'],
@@ -51,6 +59,8 @@ export const PERMISSION_GROUPS: { module: string; items: [string, string][] }[] 
   ] },
   { module: 'System', items: [
     ['settings.manage', 'Change system settings'],
+    ['branches.manage', 'Add and edit branches'],
+    ['branches.all', 'Work in and see every branch'],
     ['audit.view', 'View audit logs'],
   ] },
 ];
@@ -62,8 +72,8 @@ export const DEFAULT_ROLES = [
     name: 'Reception',
     description: 'Billing counter: customers, transactions and receipts',
     permissions: [
-      'customers.view', 'customers.create', 'catalog.view', 'transactions.create', 'transactions.view',
-      'discounts.apply', 'receipts.print', 'attendance.view_own', 'notifications.attendance',
+      'customers.view', 'customers.create', 'catalog.view', 'transactions.create', 'transactions.served_by', 'transactions.view',
+      'discounts.apply', 'receipts.print', 'attendance.view_own', 'notifications.attendance', 'cash.close',
     ],
   },
   {
@@ -74,7 +84,7 @@ export const DEFAULT_ROLES = [
   {
     name: 'Manager',
     description: 'Daily operations including reports and refunds',
-    permissions: ALL_PERMISSIONS.filter((p) => !['roles.manage', 'settings.manage', 'audit.view'].includes(p)),
+    permissions: ALL_PERMISSIONS.filter((p) => !['roles.manage', 'settings.manage', 'audit.view', 'branches.manage'].includes(p)),
   },
 ];
 
