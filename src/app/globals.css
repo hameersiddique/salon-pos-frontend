@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #10272b;
+  --color-petrol: #0f5e63;
+  --color-petrol-deep: #0a474b;
+  --color-porcelain: #f2f5f5;
+  --color-line: #d8e0e0;
+  --color-muted: #55666a;
+  --color-brass: #8a5f12;
+  --color-danger: #a8322a;
+  --color-ok: #1c7047;
+  --font-sans: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-receipt: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+}
+
+@layer base {
+  body { background: var(--color-porcelain); color: var(--color-ink); font-family: var(--font-sans); font-size: 14px; }
+  h1 { font-size: 1.5rem; font-weight: 750; letter-spacing: -0.02em; }
+  h2 { font-size: 1.05rem; font-weight: 700; }
+  :focus-visible { outline: 2px solid var(--color-petrol); outline-offset: 2px; }
+}
+
+@layer components {
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; border-radius: 6px; border: 1px solid var(--color-line);
+    background: #fff; padding: 0.45rem 0.8rem; font-weight: 650; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--color-petrol); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary { background: var(--color-petrol); border-color: var(--color-petrol); color: #fff; }
+  .btn-primary:hover { background: var(--color-petrol-deep); }
+  .btn-danger { color: var(--color-danger); }
+  .btn-sm { padding: 0.2rem 0.5rem; font-size: 12.5px; }
+  .input { width: 100%; border-radius: 6px; border: 1px solid #c3cfcf; background: #fff; padding: 0.45rem 0.65rem; min-height: 36px; }
+  .input:focus { border-color: var(--color-petrol); }
+  .label { display: block; font-weight: 650; margin-bottom: 0.25rem; }
+  .hint { color: var(--color-muted); font-size: 12.5px; }
+  .panel { background: #fff; border: 1px solid var(--color-line); border-radius: 8px; }
+  .tbl { width: 100%; border-collapse: collapse; }
+  .tbl th { text-align: left; font-weight: 650; color: var(--color-muted); padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--color-line); white-space: nowrap; }
+  .tbl td { padding: 0.55rem 0.75rem; border-bottom: 1px solid #ebf0f0; vertical-align: top; }
+  .tbl tbody tr:last-child td { border-bottom: 0; }
+  .tbl .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tab { padding: 0.45rem 0.1rem; margin-right: 1.25rem; font-weight: 650; color: var(--color-muted); border-bottom: 2px solid transparent; cursor: pointer; }
+  .tab[aria-selected="true"] { color: var(--color-ink); border-bottom-color: var(--color-petrol); }
+}
+
+/* Toast messages: a manual popover pinned bottom right */
+.toast-tray { position: fixed; inset: auto 1rem 1rem auto; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; width: 20rem; max-width: calc(100vw - 2rem); overflow: visible; }
+
+/* Thermal receipt: a strip of paper with a torn lower edge */
+.receipt { font-family: var(--font-receipt); font-size: 12px; line-height: 1.5; color: #111; background: #fff; }
+.receipt-paper { filter: drop-shadow(0 2px 8px rgb(16 39 43 / 0.14)); }
+.receipt-paper::after { content: ""; display: block; height: 10px;
+  background: linear-gradient(-45deg, transparent 7px, #fff 0) 0 0 / 14px 100%, linear-gradient(45deg, transparent 7px, #fff 0) 0 0 / 14px 100%; }
+
+.num-strong { font-variant-numeric: tabular-nums; }
+
+@media print {
+  @page { margin: 0; }
+  body { background: #fff; }
+  .no-print { display: none !important; }
+  .panel { border: 0; }
+  .receipt-paper { filter: none; }
+  .receipt-paper::after { display: none; }
+  .tbl td, .tbl th { padding: 3px 5px; font-size: 10px; white-space: normal; }
+  .print-pad { padding: 10mm; }
+}
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
