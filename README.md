@@ -46,31 +46,28 @@ Not built yet: loyalty and memberships, partial payments, multiple branches.
 
 **With the CLI:** `npx vercel --prod` from inside this folder.
 
-No settings or environment variables are needed for the first deployment.
+## Connect to the backend
 
-## Demo mode and live mode
+The web app always works with the backend's data; it has no offline or sample mode. It needs two settings
+(see `.env.example`):
 
-| | `API_URL` not set | `API_URL` set |
-|---|---|---|
-| Data | Sample data, kept in one browser | Your PostgreSQL database |
-| Sign in | Demo buttons on the sign-in page | Accounts created on the backend |
-| Use for | Trying the screens | Running the salon |
+- `API_URL`: the backend address, for example `https://api.example.com` (no trailing slash)
+- `PROXY_SECRET`: the same value as on the backend
 
-Demo mode is not secure and must not hold real customer details or CNIC images. Its sample data uses
-Kuwaiti settings and names; it is only there to try the screens.
-
-When the backend is running, open the Vercel project, go to Settings, then Environment Variables, add
-`API_URL` (your backend address, for example `https://api.example.com`) and `PROXY_SECRET` (the same value
-as on the backend), and redeploy.
+On Vercel, add them under Settings, then Environment Variables, and redeploy. Until `API_URL` is set, the
+sign-in page shows "The web app is not connected to the server." Sign in with the administrator account
+created on the backend.
 
 ## Run on your own computer
+
+Start the backend first (see its README), then put the two settings in `.env.local` in this folder and run:
 
 ```
 npm ci
 npm run dev
 ```
 
-Needs Node.js 20.9 or newer.
+Open http://localhost:3000. Needs Node.js 20.9 or newer.
 
 ## Printing receipts
 

@@ -37,15 +37,6 @@ export default function Login() {
           <label className="label" htmlFor="password">Password</label>
           <input id="password" type="password" required autoComplete="current-password" className="input mb-5" value={password} onChange={(e) => setPassword(e.target.value)} />
           <button className="btn btn-primary w-full" disabled={busy}>Sign in</button>
-          {app.demo && (
-            <div className="mt-5 border-t border-dashed border-line pt-4">
-              <p className="hint mb-2">Demo mode. Try either account:</p>
-              <div className="flex gap-2">
-                <button type="button" className="btn btn-sm flex-1" disabled={busy} onClick={() => signIn('admin@salon.local', 'Admin@12345')}>Super admin</button>
-                <button type="button" className="btn btn-sm flex-1" disabled={busy} onClick={() => signIn('reception@salon.local', 'Staff@12345')}>Reception staff</button>
-              </div>
-            </div>
-          )}
         </div>
       </form>
     </div>

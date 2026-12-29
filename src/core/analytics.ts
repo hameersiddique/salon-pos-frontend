@@ -1,4 +1,4 @@
-// Dashboard and financial figures. Pure functions over transactions, used by the API and demo mode.
+// Dashboard and financial figures. Pure functions over transactions, used by the API.
 import { allocate } from './money';
 import type { Customer, Expense, Settings, Transaction } from './types';
 import { addDays, datesBetween, dayKey, weekday } from './util';

@@ -75,7 +75,7 @@ function Links({ device, onClose }: { device: Device; onClose: () => void }) {
   const [number, setNumber] = useState('');
   const { busy, run } = useAction();
   const [mappings, options] = data.data ?? [[], { staff: [] }];
-  const simulate = app.demo || device.type === 'simulator';
+  const simulate = device.type === 'simulator';
 
   return (
     <Modal title={`Staff links: ${device.name}`} onClose={onClose}>

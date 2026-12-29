@@ -9,7 +9,11 @@ const FORWARD = ['content-type', 'cookie', 'x-requested-with', 'user-agent', 'ac
 async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const base = process.env.API_URL;
   const { path } = await ctx.params;
-  if (!base || path.some((p) => p === '.' || p === '..')) {
+  if (!base) {
+    return NextResponse.json(
+      { success: false, error: { message: 'The web app is not connected to the server. Set API_URL and restart.' } }, { status: 503 });
+  }
+  if (path.some((p) => p === '.' || p === '..')) {
     return NextResponse.json({ success: false, error: { message: 'Not found.' } }, { status: 404 });
   }
   const headers = new Headers();

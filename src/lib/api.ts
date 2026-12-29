@@ -2,9 +2,6 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-let demo = true;
-export const setDemoMode = (value: boolean) => { demo = value; };
-
 type Options = { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; query?: Record<string, unknown>; body?: unknown };
 
 let refreshing: Promise<boolean> | null = null;
@@ -18,16 +15,6 @@ function refresh(): Promise<boolean> {
 export async function api<T>(path: string, { method = 'GET', query = {}, body }: Options = {}): Promise<T> {
   const clean = Object.fromEntries(Object.entries(query)
     .filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)]));
-
-  if (demo) {
-    const { demoRequest, DemoError } = await import('@/demo/server');
-    try {
-      return (await demoRequest(method, path, clean, body)) as T;
-    } catch (error) {
-      if (error instanceof DemoError) throw new ApiError(error.status, error.message);
-      throw error;
-    }
-  }
 
   const qs = new URLSearchParams(clean).toString();
   const send = () => fetch(`/api/v1/${path}${qs ? `?${qs}` : ''}`, {

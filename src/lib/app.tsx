@@ -6,12 +6,12 @@ import { formatMoney } from '@/core/money';
 import { can as allowed } from '@/core/permissions';
 import type { Notification, SessionUser, Settings } from '@/core/types';
 import { dayKey, zonedParts } from '@/core/util';
-import { api, setDemoMode } from './api';
+import { api } from './api';
 
 type Toast = { id: number; title: string; body?: string; tone: 'ok' | 'error' | 'info' };
 
 type App = {
-  demo: boolean; user: SessionUser | null; settings: Settings; ready: boolean;
+  user: SessionUser | null; settings: Settings; ready: boolean;
   setUser: (u: SessionUser | null) => void; loadSession: () => Promise<SessionUser | null>;
   reloadSettings: () => Promise<void>;
   can: (permission: string) => boolean;
@@ -26,8 +26,7 @@ type App = {
 const Context = createContext<App>(null as unknown as App);
 export const useApp = () => useContext(Context);
 
-export function AppProvider({ demo, children }: { demo: boolean; children: React.ReactNode }) {
-  setDemoMode(demo);
+export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [ready, setReady] = useState(false);
@@ -87,7 +86,7 @@ export function AppProvider({ demo, children }: { demo: boolean; children: React
   useEffect(() => {
     if (!userId) { seen.current = null; return; }
     void refreshNotifications();
-    const poll = setInterval(refreshNotifications, demo ? 4000 : 20000);
+    const poll = setInterval(refreshNotifications, 20000);
     let stream: EventSource | null = null;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
@@ -101,13 +100,13 @@ export function AppProvider({ demo, children }: { demo: boolean; children: React
         retry = setTimeout(() => void refreshNotifications().then(() => { if (!stopped) connect(); }), 5000);
       };
     };
-    if (!demo) connect();
+    connect();
     return () => { stopped = true; clearInterval(poll); clearTimeout(retry); stream?.close(); };
-  }, [userId, demo, refreshNotifications]);
+  }, [userId, refreshNotifications]);
 
   const tz = settings.timezone;
   const value: App = {
-    demo, user, settings, ready, setUser, loadSession, reloadSettings, toast, notifications, refreshNotifications,
+    user, settings, ready, setUser, loadSession, reloadSettings, toast, notifications, refreshNotifications,
     can: (p) => allowed(user, p),
     money: (m) => formatMoney(m, settings.currency, settings.precision),
     date: (iso) => new Date(iso).toLocaleDateString('en-GB', { timeZone: tz, day: 'numeric', month: 'short', year: 'numeric' }),

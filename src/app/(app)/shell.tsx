@@ -42,12 +42,6 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       {menu && <button aria-label="Close menu" className="fixed inset-0 z-30 bg-ink/40 lg:hidden" onClick={() => setMenu(false)} />}
 
       <div className="min-w-0">
-        {app.demo && (
-          <div className="no-print flex flex-wrap items-center gap-x-3 gap-y-1 bg-[#f8eedb] px-4 py-1.5 text-brass">
-            <span className="font-semibold">Demo mode: sample data saved only in this browser. Do not enter real customer details.</span>
-            <button className="underline" onClick={async () => { (await import('@/demo/server')).resetDemo(); location.assign('/login'); }}>Reset sample data</button>
-          </div>
-        )}
         <header className="no-print flex items-center justify-between gap-3 border-b border-line bg-white px-4 py-2">
           <button className="btn btn-sm lg:invisible" aria-label="Open menu" onClick={() => setMenu(true)}><Menu size={18} /></button>
           <div className="relative flex items-center gap-2">

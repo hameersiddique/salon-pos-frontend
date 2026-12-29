@@ -1,4 +1,4 @@
-// Shapes shared by the frontend, demo mode and the backend API.
+// Shapes shared by the frontend and the backend API.
 
 export type Service = {
   id: string; name: string; description: string; price: number; durationMin: number | null;
